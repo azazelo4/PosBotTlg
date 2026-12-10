@@ -30,6 +30,7 @@ from services import customers
 from services import fiscal
 from services import inventory
 from services import factory
+from services import product_delete
 from services import marking
 from services import photos
 from core import logsafe
@@ -369,6 +370,36 @@ def factory_excel(start: str = "", end: str = "", kind: str = "", name: str = ""
     buf.seek(0)
     return StreamingResponse(buf, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                              headers={"Content-Disposition": 'attachment; filename="factory.xlsx"'})
+
+
+def _delete_flash(request, ok, result):
+    if not ok:
+        flash(request, result, "error")
+        return
+    msg = f"🗑 Удалено товаров: {len(result['deleted'])} ({', '.join(result['deleted'][:20])})."
+    if result['kept']:
+        msg += (" Не удалены — есть история, поставьте остаток 0: "
+                + "; ".join(f"{a} — {w}" for a, w in result['kept'][:20]) + ".")
+    flash(request, msg, "ok" if not result['kept'] else "info")
+
+
+@app.post("/products/delete")
+async def products_delete(request: Request, user=Depends(current_user)):
+    """Удалить отмеченные в списке ошибочно заведённые товары (только без истории)."""
+    form = await request.form()
+    check_csrf(request, form.get("csrf"))
+    ids = [i for i in (parse_int(x) for x in str(form.get("ids") or "").split(",")) if i]
+    ok, result = product_delete.delete(ids, user['id'])
+    _delete_flash(request, ok, result)
+    return RedirectResponse("/products", status_code=303)
+
+
+@app.post("/products/{product_id}/delete")
+def product_delete_one(request: Request, product_id: int, csrf: str = Form(""), user=Depends(current_user)):
+    check_csrf(request, csrf)
+    ok, result = product_delete.delete([product_id], user['id'])
+    _delete_flash(request, ok, result)
+    return RedirectResponse("/products" if ok else f"/products/{product_id}", status_code=303)
 
 
 @app.post("/products/min-lock")

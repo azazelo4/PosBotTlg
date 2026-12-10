@@ -351,6 +351,18 @@ TABLES = {
           PRIMARY KEY (`id`),
           KEY `idx_inventories_store` (`store_id`, `status`)
         ) {CHARSET}""",
+    # удалённые ошибочно заведённые товары: кто, когда и что было в карточке (JSON)
+    "product_deletions": f"""
+        CREATE TABLE IF NOT EXISTS `product_deletions` (
+          `id` int NOT NULL AUTO_INCREMENT,
+          `product_id` int NOT NULL,
+          `article_number` varchar(255) NOT NULL,
+          `data` text,
+          `user_id` int DEFAULT NULL,
+          `deleted_at` datetime NOT NULL,
+          PRIMARY KEY (`id`),
+          KEY `idx_product_deletions_at` (`deleted_at`)
+        ) {CHARSET}""",
     "factory_moves": f"""
         CREATE TABLE IF NOT EXISTS `factory_moves` (
           `id` int NOT NULL AUTO_INCREMENT,

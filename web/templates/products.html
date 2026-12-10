@@ -70,7 +70,11 @@
   <button type="button" class="secondary outline" onclick="minLock('lock')">🔒 Запрет ниже мин. цены</button>
   <button type="button" class="secondary outline" onclick="minLock('unlock')">🔓 Снять запрет</button>
   <button type="button" class="secondary outline" onclick="toFactory()">🏭 На завод</button>
+  <button type="button" class="secondary outline" onclick="delPicked()" style="color:var(--pico-del-color)">🗑 Удалить</button>
 </div>
+</form>
+<form method="post" action="/products/delete" id="del-form" hidden>
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="ids">
 </form>
 <form method="post" action="/products/min-lock" id="lock-form" hidden>
   <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -89,6 +93,12 @@
 {% endif %}
 <script>
 const TOTAL = {{ total }};
+function delPicked() {
+  const ids = [...document.querySelectorAll('.pick:checked')].map(c => c.dataset.id);
+  if (!ids.length) return alert('Отметьте галочками ошибочно заведённые товары.');
+  if (!confirm(`Удалить выбранные товары (${ids.length}) насовсем? Товары с продажами не удалятся.`)) return;
+  const f = document.getElementById('del-form'); f.ids.value = ids.join(','); f.submit();
+}
 function toFactory() {
   const ids = [...document.querySelectorAll('.pick:checked')].map(c => c.dataset.id);
   if (!ids.length) return alert('Отметьте галочками изделия, которые сдаёте на завод.');
