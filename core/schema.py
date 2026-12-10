@@ -90,6 +90,10 @@ TABLES = {
           `is_marked` tinyint(1) NOT NULL DEFAULT 0,
           `barcode` varchar(64) DEFAULT NULL,
           `min_price_lock` tinyint(1) NOT NULL DEFAULT 0,
+          `factory_mark` enum('returned','exchanged','received') DEFAULT NULL,
+          `factory_mark_at` datetime DEFAULT NULL,
+          `factory_name` varchar(128) DEFAULT NULL,
+          `factory_note` varchar(255) DEFAULT NULL,
           `inv_mark` enum('checked','added','moved','missing','resolved') DEFAULT NULL,
           `inv_mark_at` datetime DEFAULT NULL,
           `inv_mark_id` int DEFAULT NULL,
@@ -347,6 +351,20 @@ TABLES = {
           PRIMARY KEY (`id`),
           KEY `idx_inventories_store` (`store_id`, `status`)
         ) {CHARSET}""",
+    "factory_moves": f"""
+        CREATE TABLE IF NOT EXISTS `factory_moves` (
+          `id` int NOT NULL AUTO_INCREMENT,
+          `product_id` int NOT NULL,
+          `kind` enum('returned','exchanged','received','restored') NOT NULL,
+          `factory` varchar(128) DEFAULT NULL,
+          `note` varchar(255) DEFAULT NULL,
+          `quantity` int NOT NULL DEFAULT 0,
+          `user_id` int DEFAULT NULL,
+          `created_at` datetime NOT NULL,
+          PRIMARY KEY (`id`),
+          KEY `idx_factory_moves_product` (`product_id`, `id`),
+          KEY `idx_factory_moves_created` (`created_at`)
+        ) {CHARSET}""",
     "inventory_scans": f"""
         CREATE TABLE IF NOT EXISTS `inventory_scans` (
           `id` int NOT NULL AUTO_INCREMENT,
@@ -420,6 +438,11 @@ COLUMNS = [
     ("trade_ins", "below_min", "tinyint(1) NOT NULL DEFAULT 0"),
     ("sales", "sale_min_price", "decimal(12,0) DEFAULT NULL"),
     ("trade_ins", "sale_min_price", "decimal(12,0) DEFAULT NULL"),
+    # работа с заводом: возврат, обмен (сдано), получено по обмену
+    ("products", "factory_mark", "enum('returned','exchanged','received') DEFAULT NULL"),
+    ("products", "factory_mark_at", "datetime DEFAULT NULL"),
+    ("products", "factory_name", "varchar(128) DEFAULT NULL"),
+    ("products", "factory_note", "varchar(255) DEFAULT NULL"),
     ("sales", "mark_code_id", "int DEFAULT NULL"),
     ("trade_ins", "new_mark_code_id", "int DEFAULT NULL"),
     # фискализация: заводской номер кассы Webkassa (ЗНК) у магазина

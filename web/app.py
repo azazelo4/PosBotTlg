@@ -2,6 +2,7 @@
 
 Запуск: uvicorn web.app:app --host 0.0.0.0 --port 8000 --proxy-headers
 """
+import io
 import logging
 import os
 import re
@@ -14,6 +15,7 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 import jinja2
+import openpyxl
 from fastapi import FastAPI, Request, Form, UploadFile, File, HTTPException, Depends
 from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse, JSONResponse, Response, FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -27,6 +29,7 @@ from services import demo_data
 from services import customers
 from services import fiscal
 from services import inventory
+from services import factory
 from services import marking
 from services import photos
 from core import logsafe
@@ -281,19 +284,88 @@ PAGE_SIZE = 50
 
 @app.get("/products", response_class=HTMLResponse)
 def products(request: Request, q: str = "", store: str = "", stock: str = "", mark: str = "", lock: str = "",
-             page: int = 1, user=Depends(current_user)):
+             fmark: str = "", page: int = 1, user=Depends(current_user)):
+    fmark = fmark if fmark in factory.KINDS else ""
     in_stock = {"yes": True, "no": False}.get(stock)
     mark = mark if mark in inventory.MARKS else ""
     lock = lock if lock in ("on", "off") else ""
     page = max(page, 1)
     store_id = parse_int(store) if store else None
     rows, total = search_products(q.strip() or None, store_id, in_stock, PAGE_SIZE, (page - 1) * PAGE_SIZE,
-                                  inv_mark=mark or None, min_lock={"on": True, "off": False}.get(lock)) or ([], 0)
+                                  inv_mark=mark or None, min_lock={"on": True, "off": False}.get(lock),
+                                  factory_mark=fmark or None) or ([], 0)
     thumbs = {pid: photos.signed_url(ph) for pid, ph in (photos.main_photos([r['id'] for r in rows]) or {}).items()}
     return render(request, "products.html", user, rows=rows, total=total, q=q, store=store_id, stock=stock, page=page,
-                  mark=mark, marks=inventory.MARKS, lock=lock,
+                  mark=mark, marks=inventory.MARKS, lock=lock, fmark=fmark, factory_kinds=factory.KINDS,
                   thumbs=thumbs,
                   pages=max((total + PAGE_SIZE - 1) // PAGE_SIZE, 1), stores=get_stores() or [], details=details_line)
+
+
+# ---------------------------------------------------------------- работа с заводом (services/factory.py)
+
+@app.get("/factory", response_class=HTMLResponse)
+def factory_page(request: Request, ids: str = "", start: str = "", end: str = "", kind: str = "", name: str = "",
+                 user=Depends(current_user)):
+    """Журнал «Завод»; с ?ids=… — сначала форма «Сдать на завод» для выбранных изделий."""
+    picked = factory.products([i for i in (parse_int(x) for x in ids.split(",")) if i]) or [] if ids else []
+    s, e = parse_date(start) if start else None, parse_date(end) if end else None
+    rows = factory.journal(*(day_bounds(s or e, e or s) if (s or e) else (None, None)), kind=kind or None,
+                           factory=name or None) or []
+    return render(request, "factory.html", user, picked=picked, rows=rows, kinds=factory.MOVE_KINDS,
+                  factories=factory.factories() or [], f={"start": start, "end": end, "kind": kind, "name": name},
+                  total_weight=sum((p['weight'] or 0) for p in picked),
+                  total_fine=sum((p['fine'] or 0) for p in picked))
+
+
+@app.post("/factory")
+async def factory_send(request: Request, user=Depends(current_user)):
+    form = await request.form()
+    check_csrf(request, form.get("csrf"))
+    ids = [i for i in (parse_int(x) for x in str(form.get("ids") or "").split(",")) if i]
+    ok, result = factory.send(ids, form.get("kind"), form.get("factory"), form.get("note"), user['id'])
+    back = form.get("back") or "/factory"
+    if not back.startswith("/") or back.startswith("//"):
+        back = "/factory"
+    if ok:
+        flash(request, f"🏭 {factory.KINDS[form.get('kind')].capitalize()}: {result['done']} изд., остаток снят."
+                       + (f" Пропущены (нет остатка): {', '.join(result['skipped'][:20])}." if result['skipped'] else ""))
+    else:
+        flash(request, result, "error")
+        if form.get("back"):
+            return RedirectResponse(back, status_code=303)
+        return RedirectResponse("/factory?ids=" + ",".join(map(str, ids)), status_code=303)
+    return RedirectResponse(back, status_code=303)
+
+
+@app.post("/products/{product_id}/factory-restore")
+def product_factory_restore(request: Request, product_id: int, csrf: str = Form(""), user=Depends(current_user)):
+    check_csrf(request, csrf)
+    ok, result = factory.restore(product_id, user['id'])
+    flash(request, f"Сдача на завод отменена, остаток возвращён: {result} шт." if ok else result, "ok" if ok else "error")
+    return RedirectResponse(f"/products/{product_id}", status_code=303)
+
+
+@app.get("/factory.xlsx")
+def factory_excel(start: str = "", end: str = "", kind: str = "", name: str = "", user=Depends(current_user)):
+    s, e = parse_date(start) if start else None, parse_date(end) if end else None
+    rows = factory.journal(*(day_bounds(s or e, e or s) if (s or e) else (None, None)), kind=kind or None,
+                           factory=name or None, limit=100000) or []
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Завод"
+    ws.append(["Дата", "Действие", "Завод", "Артикул", "Модель", "Тип", "Металл", "Проба", "Вес, г", "Чистый металл, г",
+               "Кол-во", "Цена", "Комментарий", "Сотрудник"])
+    for r in rows:
+        ws.append([r['created_at'], factory.MOVE_KINDS.get(r['kind'], r['kind']), r['factory'], r['article_number'],
+                   r['model'], r['product_type'], r['metal_type'], r['fineness'],
+                   float(r['weight']) if r['weight'] is not None else None,
+                   float(r['fine']) if r['fine'] is not None else None, r['quantity'],
+                   float(r['price']) if r['price'] is not None else None, r['note'], r['user_name']])
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    return StreamingResponse(buf, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                             headers={"Content-Disposition": 'attachment; filename="factory.xlsx"'})
 
 
 @app.post("/products/min-lock")
@@ -302,12 +374,13 @@ async def products_min_lock(request: Request, user=Depends(current_user)):
     form = await request.form()
     check_csrf(request, form.get("csrf"))
     locked = form.get("op") == "lock"
-    back = "/products?" + urlencode({k: form.get(k) or "" for k in ("q", "store", "stock", "mark", "lock")})
+    back = "/products?" + urlencode({k: form.get(k) or "" for k in ("q", "store", "stock", "mark", "lock", "fmark")})
     if form.get("scope") == "all":
         rows, _ = search_products((form.get("q") or "").strip() or None, parse_int(form.get("store") or "") or None,
                                   {"yes": True, "no": False}.get(form.get("stock") or ""), 1_000_000, 0,
                                   inv_mark=form.get("mark") if form.get("mark") in inventory.MARKS else None,
-                                  min_lock={"on": True, "off": False}.get(form.get("lock") or "")) or ([], 0)
+                                  min_lock={"on": True, "off": False}.get(form.get("lock") or ""),
+                                  factory_mark=form.get("fmark") if form.get("fmark") in factory.KINDS else None) or ([], 0)
         ids = [r['id'] for r in rows]
     else:
         ids = [i for i in (parse_int(x) for x in str(form.get("ids") or "").split(",")) if i]
@@ -386,7 +459,7 @@ def _form_ctx(product=None):
     gallery = [{**ph, "thumb": photos.signed_url(ph), "full": photos.signed_url(ph, thumb=False)}
                for ph in (photos.for_product(product['id']) or [] if product.get('id') else [])]
     return {"product": product, "stores": get_stores() or [], "types": PRODUCT_TYPES, "metals": METAL_TYPES,
-            "marks": inventory.MARKS,
+            "marks": inventory.MARKS, "factory_kinds": factory.KINDS, "factories": factory.factories() or [],
             "photos": gallery, "max_photos": photos.MAX_PER_PRODUCT}
 
 
@@ -429,6 +502,11 @@ async def product_create(request: Request, user=Depends(current_user)):
         if ok:
             flash(request, msg)
             created = get_product_by_article(data['article_number'])
+            if form.get("factory_received"):
+                ok2, msg2 = factory.mark_received(created['id'], form.get("factory_name"), form.get("factory_note"),
+                                                  user['id'])
+                if not ok2:
+                    flash(request, f"Отметка «получено с завода» не поставлена: {msg2}", "error")
             await _save_photos(request, form, created['id'], user)
             return RedirectResponse(f"/products/{created['id']}", status_code=303)
         errors.append(msg)
