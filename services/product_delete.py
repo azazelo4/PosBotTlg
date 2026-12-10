@@ -22,9 +22,15 @@ def _history(cursor, p):
     cursor.execute("SELECT COUNT(*) AS n FROM sales WHERE product_id = %s", (p['id'],))
     if cursor.fetchone()['n']:
         return "есть продажи"
-    cursor.execute("SELECT COUNT(*) AS n FROM trade_ins WHERE new_product_article = %s", (p['article_number'],))
-    if cursor.fetchone()['n']:
-        return "выдан по Trade-In"
+    # Trade-In и скупка ссылаются на артикул; при дублях артикула операции идут по товару с меньшим id
+    cursor.execute("SELECT MIN(id) AS id FROM products WHERE article_number = %s", (p['article_number'],))
+    if cursor.fetchone()['id'] == p['id']:
+        cursor.execute("""SELECT (SELECT COUNT(*) FROM trade_ins WHERE new_product_article = %s
+                                    OR old_product_article = %s)
+                               + (SELECT COUNT(*) FROM buybacks WHERE product_article = %s) AS n""",
+                       (p['article_number'],) * 3)
+        if cursor.fetchone()['n']:
+            return "есть Trade-In или скупка по этому артикулу"
     cursor.execute("SELECT COUNT(*) AS n FROM product_codes WHERE product_id = %s AND status <> 'in_stock'", (p['id'],))
     if cursor.fetchone()['n']:
         return "есть проданные или выбывшие коды маркировки"
@@ -53,6 +59,8 @@ def _delete_rows(cursor, product_ids, user_id):
             cursor.execute(f"DELETE FROM {table} WHERE product_id = %s", (p['id'],))
         cursor.execute("DELETE FROM products WHERE id = %s", (p['id'],))
         deleted.append((p['id'], p['article_number']))
+    if not deleted and not kept:
+        raise BusinessError("Товары не найдены — возможно, уже удалены.")
     if not deleted:
         raise BusinessError("Не удалено: " + "; ".join(f"{a} — {w}" for a, w in kept[:20])
                             + ". Товар с историей удалить нельзя — поставьте остаток 0.")

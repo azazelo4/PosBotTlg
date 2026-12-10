@@ -49,3 +49,20 @@ def test_delete_web(tg):
     assert TestClient(app).post(f"/products/{_pid('A100')}/delete", data={"csrf": "x"},
                                 follow_redirects=False).status_code in (303, 401, 403)
     assert db_query("SELECT COUNT(*) AS n FROM products")[0]['n'] == 1
+
+
+def test_duplicate_article_and_buyback(tg):
+    admin = _admin()
+    a100 = _pid("A100")
+    db_query("""INSERT INTO trade_ins (old_item_description, old_metal_type, old_weight, old_item_value, new_product_article,
+                new_sale_price, price_difference, user_id, trade_in_date) VALUES ('к', 'золото', 1, 1, 'A100', 1, 0, %s, NOW())""",
+             (admin,))
+    db_query("""INSERT INTO products (article_number, model, product_type, metal_type, weight, price, min_price,
+                arrival_date, quantity, store_id) SELECT article_number, model, product_type, metal_type, weight, price,
+                min_price, arrival_date, 1, store_id FROM products WHERE id=%s""", (a100,))
+    dup = db_query("SELECT MAX(id) AS id FROM products WHERE article_number='A100'")[0]['id']
+    ok, r = product_delete.delete([dup], admin)                             # дубль без истории — удаляется
+    assert ok and r['deleted'] == ["A100"]
+    ok, msg = product_delete.delete([a100], admin)                         # оригинал с Trade-In — нет
+    assert not ok and "Trade-In" in msg
+    assert product_delete.delete([999999], admin) == (False, "Товары не найдены — возможно, уже удалены.")

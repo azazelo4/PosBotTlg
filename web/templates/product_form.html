@@ -114,7 +114,8 @@
     проданные коды маркировки, удалить нельзя — поставьте остаток 0. Вместе с товаром удалятся его фото и непроданные
     коды маркировки.</p>
   <form method="post" action="/products/{{ product.id }}/delete"
-        onsubmit="return confirm('Удалить товар {{ product.article_number | e }} насовсем? Это нельзя отменить.')">
+        data-confirm="Удалить товар {{ product.article_number }} насовсем? Это нельзя отменить."
+        onsubmit="return confirm(this.dataset.confirm)">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <button type="submit" class="secondary outline" style="color:var(--pico-del-color);border-color:var(--pico-del-color)">🗑 Удалить товар</button>
   </form>
