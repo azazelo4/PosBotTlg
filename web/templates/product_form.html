@@ -20,6 +20,22 @@
 </div>
 {% endif %}
 
+{% if product.id and product.factory_mark %}
+<div class="flash {{ 'info' if product.factory_mark == 'received' else 'error' }}" style="display:flex;flex-wrap:wrap;gap:.6rem;align-items:center">
+  <span>🏭 <b>{{ factory_kinds.get(product.factory_mark, product.factory_mark) }}</b>
+    {% if product.factory_name %}«{{ product.factory_name }}»{% endif %}
+    {% if product.factory_mark_at %}{{ product.factory_mark_at.strftime('%d.%m.%Y') }}{% endif %}
+    {% if product.factory_note %}<span class="muted">({{ product.factory_note }})</span>{% endif %}
+    <a href="/factory?name={{ product.factory_name | urlencode }}">журнал</a></span>
+  {% if product.factory_mark in ('returned', 'exchanged') %}
+  <form method="post" action="/products/{{ product.id }}/factory-restore" class="inline" style="margin:0"
+        onsubmit="return confirm('Отменить сдачу на завод и вернуть изделие на остаток?')">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button type="submit" class="secondary outline" style="padding:.2rem .7rem;margin:0">↩ Вернуть на остаток</button>
+  </form>{% endif %}
+</div>
+{% endif %}
+<datalist id="factories">{% for f in factories %}<option value="{{ f }}">{% endfor %}</datalist>
 <form method="post" enctype="multipart/form-data">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <div class="grid">
@@ -71,12 +87,40 @@
   <label id="photos">Фото <small class="muted">— необязательно; JPEG, PNG или WebP до 10 МБ, на телефоне можно снять камерой.
     {% if photos %}Ещё можно {{ max_photos - photos | length }}.{% else %}Первое станет главным.{% endif %}</small>
     <input type="file" name="photos" accept="image/*" multiple {% if photos | length >= max_photos %}disabled{% endif %}></label>
+  {% if not product.id %}
+  <details {% if product.factory_received %}open{% endif %}>
+    <summary>🏭 Получено с завода по обмену</summary>
+    <label><input type="checkbox" name="factory_received" role="switch" {% if product.factory_received %}checked{% endif %}>
+      Отметить: получено с завода по обмену</label>
+    <div class="grid">
+      <label>Завод<input name="factory_name" list="factories" maxlength="128" value="{{ product.factory_name or '' }}"></label>
+      <label>Комментарий<input name="factory_note" maxlength="255" value="{{ product.factory_note or '' }}"
+        placeholder="№ накладной, что сдали взамен"></label>
+    </div>
+  </details>
+  {% endif %}
   <div class="row-actions" style="margin-top:1rem">
     <button type="submit">Сохранить</button>
     <a href="/products" role="button" class="secondary outline">К списку</a>
+    {% if product.id and product.quantity > 0 and product.factory_mark not in ('returned', 'exchanged') %}
+    <a href="/factory?ids={{ product.id }}" role="button" class="secondary outline">🏭 На завод</a>{% endif %}
     {% if product.id and (product.is_marked or marking_enabled()) %}<a href="/marking/product/{{ product.id }}" role="button" class="secondary outline">Коды маркировки</a>{% endif %}
   </div>
 </form>
+{% if product.id %}
+<details style="margin-top:1rem">
+  <summary class="muted">🗑 Удалить товар</summary>
+  <p class="muted">Только для ошибочно заведённого товара без истории: если по нему были продажи, Trade-In или
+    проданные коды маркировки, удалить нельзя — поставьте остаток 0. Вместе с товаром удалятся его фото и непроданные
+    коды маркировки.</p>
+  <form method="post" action="/products/{{ product.id }}/delete"
+        data-confirm="Удалить товар {{ product.article_number }} насовсем? Это нельзя отменить."
+        onsubmit="return confirm(this.dataset.confirm)">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button type="submit" class="secondary outline" style="color:var(--pico-del-color);border-color:var(--pico-del-color)">🗑 Удалить товар</button>
+  </form>
+</details>
+{% endif %}
 
 {% if photos %}
 <h4 style="margin-top:2rem">Фото товара</h4>

@@ -328,6 +328,15 @@ def apply(cursor, inventory_id, user_id):
         updates.append((store, qty, mark, moment, inventory_id, note[:255] or None, r['id']))
     cursor.executemany("""UPDATE products SET store_id = %s, quantity = %s, inv_mark = %s, inv_mark_at = %s,
                                               inv_mark_id = %s, inv_mark_note = %s WHERE id = %s""", updates)
+    # найдено изделие, числившееся сданным на завод, — отметку снять, в журнал завода записать
+    cursor.execute("""INSERT INTO factory_moves (product_id, kind, factory, note, quantity, user_id, created_at)
+                      SELECT p.id, 'restored', p.factory_name, %s, p.quantity, %s, %s
+                      FROM products p JOIN inventory_scans s ON s.product_id = p.id
+                      WHERE s.inventory_id = %s AND p.factory_mark IN ('returned', 'exchanged')""",
+                   (f"найдено при инвентаризации №{inventory_id}", user_id, moment, inventory_id))
+    cursor.execute("""UPDATE products p JOIN inventory_scans s ON s.product_id = p.id
+                      SET p.factory_mark = NULL, p.factory_mark_at = NULL, p.factory_name = NULL, p.factory_note = NULL
+                      WHERE s.inventory_id = %s AND p.factory_mark IN ('returned', 'exchanged')""", (inventory_id,))
     # примечание — до обнуления: в UPDATE MySQL присваивает слева направо
     cursor.execute("""UPDATE products p SET p.inv_mark_note = CONCAT('по базе было ', p.quantity, ' шт.'),
                                             p.quantity = 0, p.inv_mark = 'missing', p.inv_mark_at = %s, p.inv_mark_id = %s

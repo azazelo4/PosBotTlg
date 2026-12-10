@@ -467,9 +467,13 @@ def get_enum_or_distinct_values(cursor, table_name, column_name, add_other_optio
 
 
 @with_connection
-def search_products(cursor, query=None, store=None, in_stock=None, limit=50, offset=0, inv_mark=None, min_lock=None):
+def search_products(cursor, query=None, store=None, in_stock=None, limit=50, offset=0, inv_mark=None, min_lock=None,
+                    factory_mark=None):
     """Поиск товаров для админки. Возвращает (строки, всего)."""
     where, params = [], []
+    if factory_mark:
+        where.append("p.factory_mark = %s")
+        params.append(factory_mark)
     if min_lock is not None:
         where.append("p.min_price_lock = %s")
         params.append(1 if min_lock else 0)

@@ -25,6 +25,10 @@
     <option value="on" {% if lock == 'on' %}selected{% endif %}>🔒 Запрет ниже мин. цены</option>
     <option value="off" {% if lock == 'off' %}selected{% endif %}>🔓 Без запрета</option>
   </select>
+  <select name="fmark" aria-label="Завод">
+    <option value="">Завод: любые</option>
+    {% for k, t in factory_kinds.items() %}<option value="{{ k }}" {% if fmark == k %}selected{% endif %}>🏭 {{ t }}</option>{% endfor %}
+  </select>
   <select name="mark" aria-label="Инвентаризация">
     <option value="">Инвентаризация: любая метка</option>
     {% for k, title in marks.items() %}<option value="{{ k }}" {% if mark == k %}selected{% endif %}>{{ title }}</option>{% endfor %}
@@ -46,6 +50,7 @@
         style="width:48px;height:48px;object-fit:cover;border-radius:6px;display:block"></a>{% endif %}</td>{% endif %}
       <td><a href="/products/{{ p.id }}">{{ p.article_number }}</a></td>
       <td>{{ p.model }}<br><small class="muted">{{ p.product_type }}{% if p.inserts %} · {{ p.inserts }}{% endif %}</small>
+        {% if p.factory_mark %}<br><small title="{{ p.factory_note or '' }}">🏭 {{ factory_kinds[p.factory_mark] }}{% if p.factory_name %} · {{ p.factory_name }}{% endif %}</small>{% endif %}
         {% if p.inv_mark in ('missing', 'added', 'moved') %}<br><small {% if p.inv_mark == 'missing' %}style="color:var(--pico-del-color)"{% endif %} title="{{ p.inv_mark_note or '' }}">
           {{ {'missing': '❌ требует уточнения', 'added': '➕ выявлено', 'moved': '🔁 перемещено'}[p.inv_mark] }}{% if p.inv_mark_at %} · {{ p.inv_mark_at.strftime('%d.%m') }}{% endif %}</small>{% endif %}</td>
       <td><small>{{ details(p) }}</small></td>
@@ -64,25 +69,41 @@
   <button type="submit" id="labels-btn" class="secondary" disabled>Ценники для выбранных</button>
   <button type="button" class="secondary outline" onclick="minLock('lock')">🔒 Запрет ниже мин. цены</button>
   <button type="button" class="secondary outline" onclick="minLock('unlock')">🔓 Снять запрет</button>
+  <button type="button" class="secondary outline" onclick="toFactory()">🏭 На завод</button>
+  <button type="button" class="secondary outline" onclick="delPicked()" style="color:var(--pico-del-color)">🗑 Удалить</button>
 </div>
+</form>
+<form method="post" action="/products/delete" id="del-form" hidden>
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="ids">
 </form>
 <form method="post" action="/products/min-lock" id="lock-form" hidden>
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <input type="hidden" name="op"><input type="hidden" name="scope"><input type="hidden" name="ids">
   <input type="hidden" name="q" value="{{ q }}"><input type="hidden" name="store" value="{{ store or '' }}">
   <input type="hidden" name="stock" value="{{ stock }}"><input type="hidden" name="mark" value="{{ mark }}">
-  <input type="hidden" name="lock" value="{{ lock }}">
+  <input type="hidden" name="lock" value="{{ lock }}"><input type="hidden" name="fmark" value="{{ fmark }}">
 </form>
 
 {% if pages > 1 %}
 <nav class="row-actions" style="justify-content:center">
-  {% if page > 1 %}<a href="?q={{ q | urlencode }}&store={{ store or '' }}&stock={{ stock }}&mark={{ mark }}&lock={{ lock }}&page={{ page - 1 }}">← Назад</a>{% endif %}
+  {% if page > 1 %}<a href="?q={{ q | urlencode }}&store={{ store or '' }}&stock={{ stock }}&mark={{ mark }}&lock={{ lock }}&fmark={{ fmark }}&page={{ page - 1 }}">← Назад</a>{% endif %}
   <span class="muted">Стр. {{ page }} из {{ pages }}</span>
-  {% if page < pages %}<a href="?q={{ q | urlencode }}&store={{ store or '' }}&stock={{ stock }}&mark={{ mark }}&lock={{ lock }}&page={{ page + 1 }}">Вперёд →</a>{% endif %}
+  {% if page < pages %}<a href="?q={{ q | urlencode }}&store={{ store or '' }}&stock={{ stock }}&mark={{ mark }}&lock={{ lock }}&fmark={{ fmark }}&page={{ page + 1 }}">Вперёд →</a>{% endif %}
 </nav>
 {% endif %}
 <script>
 const TOTAL = {{ total }};
+function delPicked() {
+  const ids = [...document.querySelectorAll('.pick:checked')].map(c => c.dataset.id);
+  if (!ids.length) return alert('Отметьте галочками ошибочно заведённые товары.');
+  if (!confirm(`Удалить выбранные товары (${ids.length}) насовсем? Товары с продажами не удалятся.`)) return;
+  const f = document.getElementById('del-form'); f.ids.value = ids.join(','); f.submit();
+}
+function toFactory() {
+  const ids = [...document.querySelectorAll('.pick:checked')].map(c => c.dataset.id);
+  if (!ids.length) return alert('Отметьте галочками изделия, которые сдаёте на завод.');
+  location.href = '/factory?ids=' + ids.join(',');
+}
 function minLock(action) {
   const ids = [...document.querySelectorAll('.pick:checked')].map(c => c.dataset.id);
   const f = document.getElementById('lock-form'), what = action === 'lock' ? 'Включить запрет продажи ниже минимальной цены' : 'Снять запрет продажи ниже минимальной цены';
