@@ -355,12 +355,15 @@ def factory_excel(start: str = "", end: str = "", kind: str = "", name: str = ""
     ws.title = "Завод"
     ws.append(["Дата", "Действие", "Завод", "Артикул", "Модель", "Тип", "Металл", "Проба", "Вес, г", "Чистый металл, г",
                "Кол-во", "Цена", "Комментарий", "Сотрудник"])
+    def txt(v):            # текст, начинающийся с = + - @, Excel счёл бы формулой
+        return "'" + v if isinstance(v, str) and v[:1] in "=+-@" else v
+
     for r in rows:
-        ws.append([r['created_at'], factory.MOVE_KINDS.get(r['kind'], r['kind']), r['factory'], r['article_number'],
-                   r['model'], r['product_type'], r['metal_type'], r['fineness'],
+        ws.append([r['created_at'], factory.MOVE_KINDS.get(r['kind'], r['kind']), txt(r['factory']), txt(r['article_number']),
+                   txt(r['model']), r['product_type'], r['metal_type'], r['fineness'],
                    float(r['weight']) if r['weight'] is not None else None,
                    float(r['fine']) if r['fine'] is not None else None, r['quantity'],
-                   float(r['price']) if r['price'] is not None else None, r['note'], r['user_name']])
+                   float(r['price']) if r['price'] is not None else None, txt(r['note']), txt(r['user_name'])])
     buf = io.BytesIO()
     wb.save(buf)
     buf.seek(0)
@@ -510,6 +513,8 @@ async def product_create(request: Request, user=Depends(current_user)):
             await _save_photos(request, form, created['id'], user)
             return RedirectResponse(f"/products/{created['id']}", status_code=303)
         errors.append(msg)
+    data.update(factory_received=bool(form.get("factory_received")), factory_name=form.get("factory_name"),
+                factory_note=form.get("factory_note"))
     return render(request, "product_form.html", user, errors=errors, **_form_ctx(data))
 
 
@@ -533,6 +538,8 @@ async def product_save(request: Request, product_id: int, user=Depends(current_u
             flash(request, msg)
             if before.get('inv_mark') == 'missing' and data['quantity'] > 0:    # нашлось — уточнено
                 inventory.resolve(product_id, user['name'])
+            if before.get('factory_mark') in factory.OUT_KINDS and data['quantity'] > 0:   # вернули с завода
+                factory.clear_out_mark(product_id, user['id'], "остаток изменён в карточке")
             await _save_photos(request, form, product_id, user)
             return RedirectResponse(f"/products/{product_id}", status_code=303)
         errors.append(msg)

@@ -78,11 +78,28 @@ def restore(cursor, product_id, user_id):
                       ORDER BY id DESC LIMIT 1""", (product_id,))
     last = cursor.fetchone()
     qty = (last['quantity'] if last else 0) or 1
-    cursor.execute("""UPDATE products SET quantity = quantity + %s, factory_mark = NULL, factory_mark_at = NULL,
+    # остаток могли уже вернуть иначе (карточка, инвентаризация) — не прибавляем сверху, а не меньше прежнего
+    cursor.execute("""UPDATE products SET quantity = GREATEST(quantity, %s), factory_mark = NULL, factory_mark_at = NULL,
                                           factory_name = NULL, factory_note = NULL WHERE id = %s""", (qty, product_id))
     cursor.execute("""INSERT INTO factory_moves (product_id, kind, factory, note, quantity, user_id, created_at)
                       VALUES (%s, 'restored', %s, NULL, %s, %s, %s)""", (product_id, p['factory_name'], qty, user_id, now()))
     return True, qty
+
+
+@with_transaction
+def clear_out_mark(cursor, product_id, user_id, reason):
+    """Остаток сданного на завод изделия вернули иначе (вручную, инвентаризацией) — снять отметку, записать в журнал."""
+    cursor.execute("SELECT quantity, factory_name FROM products WHERE id = %s AND factory_mark IN ('returned', 'exchanged') "
+                   "FOR UPDATE", (product_id,))
+    p = cursor.fetchone()
+    if not p:
+        return True, False
+    cursor.execute("""UPDATE products SET factory_mark = NULL, factory_mark_at = NULL, factory_name = NULL,
+                                          factory_note = NULL WHERE id = %s""", (product_id,))
+    cursor.execute("""INSERT INTO factory_moves (product_id, kind, factory, note, quantity, user_id, created_at)
+                      VALUES (%s, 'restored', %s, %s, %s, %s, %s)""",
+                   (product_id, p['factory_name'], _clean(reason, 255), p['quantity'] or 0, user_id, now()))
+    return True, True
 
 
 @with_transaction

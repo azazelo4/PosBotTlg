@@ -90,10 +90,12 @@
   {% if not product.id %}
   <details {% if product.factory_received %}open{% endif %}>
     <summary>🏭 Получено с завода по обмену</summary>
-    <label><input type="checkbox" name="factory_received" role="switch"> Отметить: получено с завода по обмену</label>
+    <label><input type="checkbox" name="factory_received" role="switch" {% if product.factory_received %}checked{% endif %}>
+      Отметить: получено с завода по обмену</label>
     <div class="grid">
-      <label>Завод<input name="factory_name" list="factories" maxlength="128"></label>
-      <label>Комментарий<input name="factory_note" maxlength="255" placeholder="№ накладной, что сдали взамен"></label>
+      <label>Завод<input name="factory_name" list="factories" maxlength="128" value="{{ product.factory_name or '' }}"></label>
+      <label>Комментарий<input name="factory_note" maxlength="255" value="{{ product.factory_note or '' }}"
+        placeholder="№ накладной, что сдали взамен"></label>
     </div>
   </details>
   {% endif %}

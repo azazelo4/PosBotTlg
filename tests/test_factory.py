@@ -47,6 +47,10 @@ def test_factory_web_flow(tg):
     assert "A100" not in client.get("/products", params={"fmark": "returned"}).text
     r = client.post(f"/products/{a100}/factory-restore", data={"csrf": csrf})
     assert "остаток возвращён: 3 шт." in r.text
+    # ошибка в форме нового товара — отметка «получено с завода» не теряется
+    bad = {"csrf": csrf, "article_number": "", "factory_received": "on", "factory_name": "Завод Алтын"}
+    page = client.post("/products/new", data=bad).text
+    assert 'value="Завод Алтын"' in page and "checked" in page.split('name="factory_received"')[1][:40]
     # новое изделие, полученное по обмену
     form = {"csrf": csrf, "article_number": "N1", "model": "Кольцо новое", "product_type": "кольцо",
             "metal_type": "золото", "price": "100000", "min_price": "90000", "weight": "2.1", "quantity": "1",
@@ -60,3 +64,21 @@ def test_factory_web_flow(tg):
     assert x.status_code == 200 and x.content[:2] == b"PK"
     # без CSRF — нельзя
     assert client.post("/factory", data={"ids": f"{a200}", "kind": "returned", "factory": "X"}).status_code in (400, 403)
+
+
+def test_quantity_returned_other_ways_clears_mark(tg):
+    from services import inventory
+    admin = _uid('admin')
+    a100 = _pid("A100")
+    factory.send([a100], "returned", "Завод", "", admin)
+    db_query("UPDATE products SET quantity=1 WHERE id=%s", (a100,))           # остаток вернули вручную в базе
+    assert factory.restore(a100, admin) == (True, 3)
+    assert db_query("SELECT quantity FROM products WHERE id=%s", (a100,))[0]['quantity'] == 3   # не 1 + 3
+    # найдено при инвентаризации — отметка снимается
+    factory.send([a100], "exchanged", "Завод", "", admin)
+    ok, inv = inventory.start(1, admin)
+    inventory.scan(inv, "A100", admin)
+    assert inventory.apply(inv, admin)[0]
+    p = db_query("SELECT quantity, factory_mark FROM products WHERE id=%s", (a100,))[0]
+    assert p == {"quantity": 1, "factory_mark": None}
+    assert "найдено при инвентаризации" in factory.journal()[0]['note']
