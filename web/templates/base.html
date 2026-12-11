@@ -66,7 +66,7 @@
   {% macro item(href, title, new_tab=False) -%}
     <li><a href="{{ href }}"{% if new_tab %} target="_blank"{% endif %}{% if path == href or (href != '/' and path.startswith(href + '/')) %} aria-current="page"{% endif %}>{{ title }}</a></li>
   {%- endmacro %}
-  {% set stock_paths = ['/products', '/labels', '/import', '/sales-import', '/inventory', '/marking', '/factory'] %}
+  {% set stock_paths = ['/arrivals', '/products', '/labels', '/import', '/sales-import', '/inventory', '/marking', '/factory'] %}
   {% set cash_paths = ['/reports', '/cash', '/analytics', '/customers', '/fiscal'] %}
   {% set admin_paths = ['/staff', '/stores', '/settings'] %}
   {% macro group_class(paths) -%}{% for p in paths if path == p or path.startswith(p + '/') %}{% if loop.first %}active{% endif %}{% endfor %}{%- endmacro %}
@@ -80,6 +80,7 @@
           <ul>
             {{ item('/products', 'Товары') }}
             {{ item('/labels', 'Ценники') }}
+            {{ item('/arrivals', 'Приход товара') }}
             {{ item('/factory', 'Завод: возвраты и обмен') }}
             {{ item('/import', 'Импорт каталога') }}
             {% if user.role == 'admin' %}{{ item('/sales-import', 'Импорт продаж (Палома)') }}{% endif %}
