@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block title %}Приход товара{% endblock %}
+{% block content %}
+<h2>Приход товара</h2>
+<form method="get" class="grid">
+  <label>С<input type="date" name="start" value="{{ start.isoformat() }}"></label>
+  <label>По<input type="date" name="end" value="{{ end.isoformat() }}"></label>
+  <label>Магазин<select name="store"><option value="">Все магазины</option>
+    {% for st in stores %}<option value="{{ st.id }}" {% if st.id == store %}selected{% endif %}>{{ st.name }}</option>{% endfor %}</select></label>
+  <label>&nbsp;<button type="submit">Показать</button></label>
+  <label>&nbsp;<a role="button" class="secondary outline" href="/arrivals.xlsx?start={{ start.isoformat() }}&end={{ end.isoformat() }}&store={{ store or '' }}">Скачать Excel</a></label>
+</form>
+<p class="muted">Новые товары — по дате поступления в карточке. Скупка и Trade-In — изделия, принятые от покупателей за период.</p>
+
+<div class="grid-cards">
+  <article><div class="muted">Новые товары</div><div class="stat">{{ r.count }} шт.</div>
+    <small class="muted">сейчас в наличии {{ r.in_stock }}{% if r.from_factory %} · с завода по обмену {{ r.from_factory }}{% endif %}</small></article>
+  <article><div class="muted">Вес</div><div class="stat">{{ '%g' % r.weight }} г</div>
+    <small class="muted">чистого металла {{ r.fine }} г</small></article>
+  <article><div class="muted">По цене продажи</div><div class="stat">{{ r.price | money }}</div>
+    <small class="muted">{% if r.with_cost %}себестоимость {{ r.cost | money }} ({{ r.with_cost }} из {{ r.count }}){% else %}себестоимость не указана{% endif %}</small></article>
+  <article><div class="muted">Скупка и Trade-In</div><div class="stat">{{ r.buybacks | length + r.trade_ins | length }} шт.</div>
+    <small class="muted">скупка {{ r.buybacks | length }} на {{ r.buybacks_total | money }} · Trade-In {{ r.trade_ins | length }} на {{ r.trade_ins_total | money }}</small></article>
+</div>
+
+{% if r.count %}
+<div class="grid" style="margin-top:1.5rem">
+  <div>
+    <h4>По типам</h4>
+    <div class="table-wrap"><table><thead><tr><th>Тип</th><th class="num">Шт.</th><th class="num">Вес, г</th><th class="num">Сумма</th></tr></thead><tbody>
+      {% for k, v in r.by_type %}<tr><td>{{ k }}</td><td class="num">{{ v[0] }}</td><td class="num">{{ '%g' % v[1] }}</td><td class="num">{{ v[2] | money }}</td></tr>{% endfor %}
+    </tbody></table></div>
+  </div>
+  <div>
+    <h4>По металлу</h4>
+    <div class="table-wrap"><table><thead><tr><th>Металл</th><th class="num">Шт.</th><th class="num">Вес, г</th><th class="num">Сумма</th></tr></thead><tbody>
+      {% for k, v in r.by_metal %}<tr><td>{{ k }}</td><td class="num">{{ v[0] }}</td><td class="num">{{ '%g' % v[1] }}</td><td class="num">{{ v[2] | money }}</td></tr>{% endfor %}
+    </tbody></table></div>
+    {% if r.by_day | length > 1 %}
+    <h4>По дням</h4>
+    <div class="table-wrap"><table><tbody>
+      {% for d, n in r.by_day %}<tr><td>{{ d.strftime('%d.%m.%Y') }}</td><td class="num">{{ n }} шт.</td></tr>{% endfor %}
+    </tbody></table></div>
+    {% endif %}
+  </div>
+</div>
+
+<h4>Новые товары ({{ r.count }})</h4>
+<div class="table-wrap"><table>
+  <thead><tr><th>Дата</th><th>Артикул</th><th>Изделие</th><th>Металл</th><th class="num">Вес, г</th><th class="num">Цена</th>
+    <th class="num">Остаток</th><th>Магазин</th></tr></thead>
+  <tbody>{% for p in r['items'][:limit] %}
+    <tr><td>{{ p.arrival_date.strftime('%d.%m.%Y') }}</td><td><a href="/products/{{ p.id }}">{{ p.article_number }}</a></td>
+      <td>{{ p.model or p.product_type }}{% if p.size %} <small class="muted">р. {{ p.size }}</small>{% endif %}
+        {% if p.factory_mark == 'received' %}<br><small>🏭 с завода{% if p.factory_name %} · {{ p.factory_name }}{% endif %}</small>{% endif %}</td>
+      <td>{{ p.metal_type }}{% if p.fineness %} {{ p.fineness }}{% endif %}</td>
+      <td class="num">{{ '%g' % p.weight if p.weight else '' }}</td><td class="num">{{ p.price | money }}</td>
+      <td class="num">{{ p.quantity }}</td><td>{{ p.store or '—' }}</td></tr>{% endfor %}
+  </tbody></table></div>
+{% if r.count > limit %}<p class="muted">…и ещё {{ r.count - limit }} — полный список в Excel.</p>{% endif %}
+{% else %}
+<p class="muted" style="margin-top:1.5rem">За этот период новых товаров нет.</p>
+{% endif %}
+
+{% if r.buybacks %}
+<h4>Скупка ({{ r.buybacks | length }})</h4>
+<div class="table-wrap"><table>
+  <thead><tr><th>Дата</th><th>Описание</th><th>Металл</th><th class="num">Вес, г</th><th class="num">Сумма</th><th>Магазин</th><th>Кто</th></tr></thead>
+  <tbody>{% for b in r.buybacks[:limit] %}
+    <tr><td>{{ b.at.strftime('%d.%m %H:%M') }}</td><td>{{ b.description or b.product_article or '' }}</td><td>{{ b.metal_type or '' }}</td>
+      <td class="num">{{ '%g' % b.weight if b.weight else '' }}</td><td class="num">{{ b.buyback_price | money }}</td>
+      <td>{{ b.store or '—' }}</td><td>{{ b.user_name or '' }}</td></tr>{% endfor %}
+  </tbody></table></div>
+{% endif %}
+
+{% if r.trade_ins %}
+<h4>Trade-In: принято от покупателей ({{ r.trade_ins | length }})</h4>
+<div class="table-wrap"><table>
+  <thead><tr><th>Дата</th><th>Описание</th><th>Металл</th><th class="num">Вес, г</th><th class="num">Оценка</th><th>Взамен</th><th>Кто</th></tr></thead>
+  <tbody>{% for t in r.trade_ins[:limit] %}
+    <tr><td>{{ t.at.strftime('%d.%m %H:%M') }}</td><td>{{ t.old_item_description or t.old_product_article or '' }}</td>
+      <td>{{ t.old_metal_type or '' }}</td><td class="num">{{ '%g' % t.old_weight if t.old_weight else '' }}</td>
+      <td class="num">{{ t.old_item_value | money }}</td><td>{{ t.new_product_article }}</td><td>{{ t.user_name or '' }}</td></tr>{% endfor %}
+  </tbody></table></div>
+{% endif %}
+{% endblock %}

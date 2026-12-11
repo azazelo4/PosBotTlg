@@ -31,6 +31,7 @@ from services import fiscal
 from services import inventory
 from services import factory
 from services import product_delete
+from services import arrivals
 from services import marking
 from services import photos
 from core import logsafe
@@ -1122,6 +1123,36 @@ def reports_xlsx(start: str = "", end: str = "", store: str = "", user=Depends(c
                         breakdown=[] if store_id else store_breakdown(ops))
     return StreamingResponse(excel, media_type=XLSX,
                              headers={"Content-Disposition": f'attachment; filename="report_{start_d:%Y%m%d}_{end_d:%Y%m%d}.xlsx"'})
+
+
+# ---------------------------------------------------------------- приход товара за период
+
+def _arrivals_period(start, end):
+    d = today()
+    s, e = parse_date(start) or d, parse_date(end) or d
+    return (e, s) if e < s else (s, e)
+
+
+@app.get("/arrivals", response_class=HTMLResponse)
+def arrivals_page(request: Request, start: str = "", end: str = "", store: str = "", user=Depends(current_user)):
+    s, e = _arrivals_period(start, end)
+    store_id, _ = _store_filter(store)
+    r = arrivals.report(s, e, store_id)
+    if r is None:
+        raise HTTPException(500, "Ошибка базы данных.")
+    return render(request, "arrivals.html", user, start=s, end=e, r=r, stores=get_stores() or [], store=store_id,
+                  limit=500)
+
+
+@app.get("/arrivals.xlsx")
+def arrivals_xlsx(start: str = "", end: str = "", store: str = "", user=Depends(current_user)):
+    s, e = _arrivals_period(start, end)
+    store_id, store_name = _store_filter(store)
+    r = arrivals.report(s, e, store_id)
+    if r is None:
+        raise HTTPException(500, "Ошибка базы данных.")
+    return StreamingResponse(arrivals.excel(r, s, e, store_name), media_type=XLSX,
+                             headers={"Content-Disposition": f'attachment; filename="arrivals_{s:%Y%m%d}_{e:%Y%m%d}.xlsx"'})
 
 
 # ---------------------------------------------------------------- аналитика
