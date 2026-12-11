@@ -60,7 +60,7 @@ def report(cursor, start, end, store_id=None):
         "fine": sum((p['fine'] or D0 for p in items), D0),
         "price": sum((_d(p['price']) for p in items), D0),
         "cost": sum((_d(p['cost_price']) for p in items), D0),
-        "with_cost": sum(1 for p in items if p['cost_price']),
+        "with_cost": sum(1 for p in items if p['cost_price'] is not None),
         "in_stock": sum(1 for p in items if (p['quantity'] or 0) > 0),
         "from_factory": sum(1 for p in items if p['factory_mark'] == 'received'),
         "by_type": sorted(by_type.items(), key=lambda kv: -kv[1][0]),
@@ -75,7 +75,7 @@ def report(cursor, start, end, store_id=None):
 
 def _txt(v):
     """Текст, начинающийся с = + - @, Excel счёл бы формулой."""
-    return "'" + v if isinstance(v, str) and v[:1] in "=+-@" else v
+    return "'" + v if isinstance(v, str) and v and v[0] in "=+-@" else v
 
 
 def _num(v):

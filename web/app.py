@@ -358,7 +358,7 @@ def factory_excel(start: str = "", end: str = "", kind: str = "", name: str = ""
     ws.append(["Дата", "Действие", "Завод", "Артикул", "Модель", "Тип", "Металл", "Проба", "Вес, г", "Чистый металл, г",
                "Кол-во", "Цена", "Комментарий", "Сотрудник"])
     def txt(v):            # текст, начинающийся с = + - @, Excel счёл бы формулой
-        return "'" + v if isinstance(v, str) and v[:1] in "=+-@" else v
+        return "'" + v if isinstance(v, str) and v and v[0] in "=+-@" else v
 
     for r in rows:
         ws.append([r['created_at'], factory.MOVE_KINDS.get(r['kind'], r['kind']), txt(r['factory']), txt(r['article_number']),
