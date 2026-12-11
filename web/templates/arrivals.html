@@ -10,12 +10,13 @@
   <label>&nbsp;<button type="submit">Показать</button></label>
   <label>&nbsp;<a role="button" class="secondary outline" href="/arrivals.xlsx?start={{ start.isoformat() }}&end={{ end.isoformat() }}&store={{ store or '' }}">Скачать Excel</a></label>
 </form>
-<p class="muted">Новые товары — по дате поступления в карточке. Скупка и Trade-In — изделия, принятые от покупателей за период.</p>
+<p class="muted">Новые товары — по дате поступления в карточке; магазин — тот, где изделие числится сейчас. Скупка и Trade-In —
+  изделия, принятые от покупателей за период.</p>
 
 <div class="grid-cards">
   <article><div class="muted">Новые товары</div><div class="stat">{{ r.count }} шт.</div>
     <small class="muted">сейчас в наличии {{ r.in_stock }}{% if r.from_factory %} · с завода по обмену {{ r.from_factory }}{% endif %}</small></article>
-  <article><div class="muted">Вес</div><div class="stat">{{ '%g' % r.weight }} г</div>
+  <article><div class="muted">Вес</div><div class="stat">{{ '%.2f' % r.weight }} г</div>
     <small class="muted">чистого металла {{ r.fine }} г</small></article>
   <article><div class="muted">По цене продажи</div><div class="stat">{{ r.price | money }}</div>
     <small class="muted">{% if r.with_cost %}себестоимость {{ r.cost | money }} ({{ r.with_cost }} из {{ r.count }}){% else %}себестоимость не указана{% endif %}</small></article>
@@ -28,13 +29,13 @@
   <div>
     <h4>По типам</h4>
     <div class="table-wrap"><table><thead><tr><th>Тип</th><th class="num">Шт.</th><th class="num">Вес, г</th><th class="num">Сумма</th></tr></thead><tbody>
-      {% for k, v in r.by_type %}<tr><td>{{ k }}</td><td class="num">{{ v[0] }}</td><td class="num">{{ '%g' % v[1] }}</td><td class="num">{{ v[2] | money }}</td></tr>{% endfor %}
+      {% for k, v in r.by_type %}<tr><td>{{ k }}</td><td class="num">{{ v[0] }}</td><td class="num">{{ '%.2f' % v[1] }}</td><td class="num">{{ v[2] | money }}</td></tr>{% endfor %}
     </tbody></table></div>
   </div>
   <div>
     <h4>По металлу</h4>
     <div class="table-wrap"><table><thead><tr><th>Металл</th><th class="num">Шт.</th><th class="num">Вес, г</th><th class="num">Сумма</th></tr></thead><tbody>
-      {% for k, v in r.by_metal %}<tr><td>{{ k }}</td><td class="num">{{ v[0] }}</td><td class="num">{{ '%g' % v[1] }}</td><td class="num">{{ v[2] | money }}</td></tr>{% endfor %}
+      {% for k, v in r.by_metal %}<tr><td>{{ k }}</td><td class="num">{{ v[0] }}</td><td class="num">{{ '%.2f' % v[1] }}</td><td class="num">{{ v[2] | money }}</td></tr>{% endfor %}
     </tbody></table></div>
     {% if r.by_day | length > 1 %}
     <h4>По дням</h4>
