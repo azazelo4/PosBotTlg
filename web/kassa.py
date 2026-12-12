@@ -56,13 +56,17 @@ def _bot_username(token):
     return apihelper.get_me(token).get('username')
 
 
+_bot_username_failed = [0.0]          # когда getMe не удался: 5 минут не спрашиваем (касса без интернета не ждёт таймаут)
+
+
 def bot_username():
     """@username бота без @ (getMe к Telegram, кэш по токену) или None."""
-    if not config.TOKEN:
+    if not config.TOKEN or time.monotonic() - _bot_username_failed[0] < 300 and _bot_username_failed[0]:
         return None
     try:
         return _bot_username(config.TOKEN)
     except Exception as e:
+        _bot_username_failed[0] = time.monotonic()
         logger.warning("Не удалось узнать имя бота: %s", describe(e))
         return None
 
@@ -438,7 +442,7 @@ def _receipt_sales_for_return(token, user):
     if error:
         raise HTTPException(400, error)
     date = receipt['created_at'].strftime('%d.%m.%Y %H:%M')
-    payment = receipt['payment_type'] if receipt['payment_type'] in PAYMENT_TYPES else None
+    payment = receipt.get('payment_label') or receipt['payment_type']   # смешанная — способ выплаты выбирают сами
     return [{"sale_id": it['sale_id'], "date": date, "price": int(it['sold_price']), "payment": payment,
              "model": it.get('model') or it['article_number'], "article": it['article_number'],
              "returned": bool(it['return_id']), "receipt": receipt['id']} for it in receipt['items']]

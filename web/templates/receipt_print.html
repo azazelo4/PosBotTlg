@@ -14,8 +14,8 @@
     .actions a.on { color: #000; font-weight: bold; text-decoration: none; }
     svg { display: block; }
 {% if width %}
-    /* чековая лента {{ width }} мм: печатная область ≈ ширина − 8 мм (поля принтера) */
-    @page { size: {{ width }}mm auto; margin: 0; }
+    /* чековая лента {{ width }} мм: размер бумаги — из драйвера принтера (рулон), здесь только поля и ширина ленты */
+    @page { margin: 0; }
     body { background: #eee; }
     .tape { width: {{ width }}mm; margin: 4mm auto; padding: 3mm 4mm 6mm; background: #fff;
             font-size: {{ 11 if width >= 70 else 9.5 }}px; line-height: 1.3; }
@@ -34,7 +34,7 @@
     .qr svg { width: 100%; height: auto; }
     .sign { margin-top: 5mm; }
     .note { margin-top: 2mm; white-space: pre-line; font-size: .9em; }
-    @media print { body { background: #fff; } .tape { margin: 0; width: auto; } .actions { display: none; } }
+    @media print { body { background: #fff; } .tape { margin: 0; width: {{ width }}mm; } .actions { display: none; } }
 {% else %}
     .page { max-width: 190mm; margin: 0 auto; padding: 10mm 8mm; }
     h1 { font-size: 16px; text-align: center; margin: 4mm 0 1mm; }

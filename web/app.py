@@ -692,7 +692,7 @@ def _render_receipt_print(request, receipt, user, public=False):
     return templates.TemplateResponse(request, "receipt_print.html", {
         "receipt": receipt, "returned": returned, "words": amount_words(receipt['total']), "user": user, "public": public,
         "org": config.ORG_NAME, "bin": config.ORG_BIN, "footer": config.RECEIPT_FOOTER, "width": width,
-        "qr": kassa.qr_svg(receipt_text.qr_text(receipt, kassa.bot_username()))},
+        "qr": kassa.qr_svg(receipt_text.qr_text(receipt, kassa.bot_username))},
         headers={"X-Robots-Tag": "noindex", "Cache-Control": "no-store"})
 
 

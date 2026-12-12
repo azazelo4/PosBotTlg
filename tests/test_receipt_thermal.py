@@ -21,11 +21,16 @@ def test_token_from_code(monkeypatch):
     assert token_from_code(f"R-{t}") == t and token_from_code(f" R-{t}\n") == t
     assert token_from_code("A100") is None and token_from_code(f"X-{t}") is None
     assert token_from_code(f"/r/{t}0") is None                           # длиннее токена — не он
+    assert token_from_code(f"HTTPS://POS.EXAMPLE.KZ/R/{t.upper()}") == t                  # CapsLock
+    ru = str.maketrans("qwertyuiop[]asdfghjkl;'zxcvbnm,./", "йцукенгшщзхъфывапролджэячсмитьбю.")
+    assert token_from_code(f"https://t.me/pos_bot?start=r_{t}".translate(ru)) == t        # русская раскладка
+    assert token_from_code(f"R-{t}".lower().translate(ru)) == t
     receipt = {"public_token": t}
     assert qr_text(receipt, None) == f"R-{t}"
     assert qr_text(receipt, "pos_bot") == f"https://t.me/pos_bot?start=r_{t}"
     monkeypatch.setattr(config, "WEB_URL", "https://pos.example.kz")
     assert qr_text(receipt, "pos_bot") == f"https://pos.example.kz/r/{t}"
+    assert qr_text(receipt, lambda: 1 / 0) == f"https://pos.example.kz/r/{t}"   # имя бота не спрашивается
 
 
 def test_print_width_from_settings_and_switch(tg, monkeypatch):
@@ -36,9 +41,9 @@ def test_print_width_from_settings_and_switch(tg, monkeypatch):
     web = TestClient(app)
     monkeypatch.setattr(config, "RECEIPT_WIDTH_MM", 80)
     page = web.get(f"/r/{token}/print").text
-    assert "size: 80mm auto" in page and 'class="tape"' in page and "<svg" in page
+    assert "width: 80mm" in page and 'class="tape"' in page and "<svg" in page
     assert "Электронный чек и быстрый возврат" in page and "150 000 ₸" in page
-    assert "size: 58mm auto" in web.get(f"/r/{token}/print?w=58").text
+    assert "width: 58mm" in web.get(f"/r/{token}/print?w=58").text
     a4 = web.get(f"/r/{token}/print?w=a4").text
     assert "size: A4" in a4 and "<table>" in a4 and "<svg" in a4
     monkeypatch.setattr(config, "RECEIPT_WIDTH_MM", 0)
