@@ -44,8 +44,12 @@ def test_mixed_payment_sale_and_receipt_card(tg, client, monkeypatch):  # noqa: 
     d = card["delivery"]
     assert d["telegram"] and d["qr"].startswith("<svg") and "150 000" in d["whatsapp_text"]
     # товарный чек по ссылке чека открывается без входа (Mini App открывает его во внешнем браузере)
+    db_query("INSERT INTO customers (phone, name, consent_at, consent_source, created_at, updated_at) "
+             "VALUES ('+77011112233', 'Айгерим', NOW(), 'kassa', NOW(), NOW())")
+    db_query("UPDATE receipts SET customer_id=(SELECT id FROM customers LIMIT 1) WHERE id=%s", (rid,))
     doc = client.get(d["print"]).text
     assert f"ТОВАРНЫЙ ЧЕК № {rid}" in doc and "Сто пятьдесят тысяч тенге 00 тиын" in doc
+    assert "Айгерим" not in doc and "77011112233" not in doc          # по публичной ссылке — без данных покупателя
     assert client.get("/r/" + "0" * 32 + "/print").status_code == 404
 
 

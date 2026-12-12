@@ -319,7 +319,11 @@ function sell() {
     if (!ok) return;
     tg.MainButton.showProgress();
     api('/api/app/sale', {method: 'POST', body: JSON.stringify(body)})
-      .then(r => { tg.HapticFeedback.notificationOccurred('success'); receiptBack = 'search'; openReceipt(r.receipt_id, '✅ Продано · '); })
+      .then(r => {
+        tg.HapticFeedback.notificationOccurred('success');
+        product = null; payment = null; screen = 'sold'; tg.MainButton.hide();   // повторное нажатие не продаст ещё раз
+        receiptBack = 'search'; openReceipt(r.receipt_id, '✅ Продано · ', 'Продажа №' + r.sale_id + ' оформлена.');
+      })
       .catch(e => fail('sale-err', e))
       .finally(() => tg.MainButton.hideProgress());
   });
@@ -368,7 +372,7 @@ function loadReceipts() {
   }).catch(e => fail('rc-err', e));
 }
 
-function openReceipt(id, prefix = '') {
+function openReceipt(id, prefix = '', soldText = '') {
   $('r-err').textContent = '';
   api('/api/app/receipts/' + Number(id)).then(r => {
     current = r;
@@ -394,7 +398,12 @@ function openReceipt(id, prefix = '') {
     $('r-qr-btn').classList.toggle('hidden', !d.qr);
     $('r-tg').classList.toggle('hidden', !(d.telegram || d.public_url));
     show('receipt');
-  }).catch(e => { if (screen === 'receipt') fail('r-err', e); else { showSearch(); fail('search-err', e); } });
+  }).catch(e => {
+    if (screen === 'receipt') fail('r-err', e);
+    else if (soldText) { showSearch(); $('search-err').textContent = soldText + ' Чек не открылся: ' + e.message; }
+    else if (tab === 'receipts') fail('rc-err', e);
+    else fail('search-err', e);
+  });
 }
 
 function showQr() {

@@ -40,7 +40,7 @@
   </div>
   <h1>ТОВАРНЫЙ ЧЕК № {{ receipt.id }}</h1>
   <div class="sub">от {{ receipt.created_at.strftime('%d.%m.%Y') }} г. {{ receipt.created_at.strftime('%H:%M') }}</div>
-  {% if receipt.customer_name or receipt.customer_phone %}
+  {% if not public and (receipt.customer_name or receipt.customer_phone) %}
   <div style="margin-bottom:2mm">Покупатель: {{ receipt.customer_name or '' }}{% if receipt.customer_phone %} {{ receipt.customer_phone }}{% endif %}</div>
   {% endif %}
   <table>

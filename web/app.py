@@ -679,11 +679,12 @@ def receipt_visible(receipt, user, kassa_store=None):
     return True
 
 
-def _render_receipt_print(request, receipt, user):
+def _render_receipt_print(request, receipt, user, public=False):
+    """public — по ссылке электронного чека: без имени и телефона покупателя (как на странице /r/{token})."""
     returned = sum((it['return_price'] if it['return_price'] is not None else it['sold_price'])
                    for it in receipt['items'] if it['return_id'])
     return templates.TemplateResponse(request, "receipt_print.html", {
-        "receipt": receipt, "returned": returned, "words": amount_words(receipt['total']), "user": user,
+        "receipt": receipt, "returned": returned, "words": amount_words(receipt['total']), "user": user, "public": public,
         "org": config.ORG_NAME, "bin": config.ORG_BIN, "footer": config.RECEIPT_FOOTER},
         headers={"X-Robots-Tag": "noindex", "Cache-Control": "no-store"})
 
@@ -698,7 +699,7 @@ def public_receipt_print(request: Request, token: str):
     receipt = get_receipt(token=token) if len(token) == 32 and token.isalnum() else None
     if not receipt:
         raise HTTPException(404, "Чек не найден.")
-    return _render_receipt_print(request, receipt, None)
+    return _render_receipt_print(request, receipt, None, public=True)
 
 
 @app.get("/receipts", response_class=HTMLResponse)
