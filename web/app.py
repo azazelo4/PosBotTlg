@@ -1575,7 +1575,7 @@ def mini_app(request: Request):
 
 @app.get("/api/app/me")
 def api_me(user=Depends(app_user)):
-    receipts = search_receipts(None, *day_bounds(today(), today()), user_id=user['id'], limit=5000) or []
+    receipts = search_receipts(None, *day_bounds(today(), today()), user_id=user['id'], limit=1000) or []
     return {"name": user['name'], "role": user['role'],
             "inventory": [r['store'] for r in inventory.joinable(user)],
             "today": [_receipt_row(r) for r in receipts]}
@@ -1641,7 +1641,10 @@ def api_sales_for_return(article: str, user=Depends(app_user)):
 
 @app.post("/api/app/return")
 async def api_return(request: Request, user=Depends(app_user)):
-    return kassa.make_return(await request.json(), user, user.get('store_id'), "Mini App")
+    # магазин — продажи (это сделает БД); запасной для продажи без магазина: свой или единственный магазин
+    stores = get_stores() or []
+    store_id = user.get('store_id') or (stores[0]['id'] if len(stores) == 1 else None)
+    return kassa.make_return(await request.json(), user, store_id, "Mini App")
 
 
 @app.post("/api/app/tradein")

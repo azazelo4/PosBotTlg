@@ -804,6 +804,9 @@ def foreign_store_error(user, store_id, store_name=None, kind='sale'):
     if kind == 'return':
         return (f"Эта продажа была в магазине {where} — возврат оформляет сотрудник этого магазина "
                 "или администратор.")
+    if kind == 'tradein_old':
+        return (f"Сдаваемое изделие числится в магазине {where} — trade-in с ним оформляет сотрудник этого магазина "
+                "или администратор.")
     return (f"Этот товар числится в магазине {where} — его продаёт продавец этого магазина. Если изделие перевезли, "
             "менеджер меняет магазин в карточке товара.")
 
@@ -1105,7 +1108,9 @@ def create_trade_in_record(cursor, new_product_article, new_sale_price, old_item
     elif marking_required(new_product):
         raise BusinessError(f"{new_product['article_number']}: маркируемый товар — отсканируйте код маркировки DataMatrix.")
     if old_product_article:
-        _change_quantity(cursor, old_product_article, 1)
+        old_id = _change_quantity(cursor, old_product_article, 1)
+        cursor.execute("SELECT store_id FROM products WHERE id = %s", (old_id,))
+        _check_store(cursor, user_id, cursor.fetchone()['store_id'], 'tradein_old')   # не растить остаток чужого магазина
     cursor.execute("""INSERT INTO trade_ins (old_product_article, old_item_description, old_metal_type, old_weight,
                                              old_item_value, new_product_article, new_sale_price, price_difference,
                                              payment_type_difference, user_id, store_id, trade_in_date, new_mark_code_id,

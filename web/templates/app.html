@@ -237,12 +237,14 @@ const num = v => parseInt(String(v || '').replace(/\D/g, ''), 10) || 0;
 let product = null, payment = null, canBelowMin = false;
 let screen = 'search', tab = 'search', receiptBack = 'receipts', current = null;
 let tiNew = null, tiPay = null, tiOld = 'ours';
-let retSale = null, retPay = null;
+let retSale = null, retPay = null, retQuery = 0, busy = false;
 
 function api(path, opts = {}) {
   return fetch(path, {...opts, headers: {'Content-Type': 'application/json', 'X-Telegram-Init-Data': tg.initData, ...(opts.headers || {})}})
     .then(async r => { const data = await r.json().catch(() => ({})); if (!r.ok) throw new Error(data.error || data.detail || 'Ошибка ' + r.status); return data; });
 }
+
+function progress(on) { busy = on; if (on) tg.MainButton.showProgress(); else tg.MainButton.hideProgress(); }
 
 function fail(box, e) { $(box).textContent = e.message; tg.HapticFeedback.notificationOccurred('error'); }
 
@@ -345,7 +347,7 @@ function sell() {
   } else body.payment = payment;
   tg.showConfirm('Продать ' + product.model + ' за ' + fmt(price) + ' (' + label + ')?', ok => {
     if (!ok) return;
-    tg.MainButton.showProgress();
+    progress(true);
     api('/api/app/sale', {method: 'POST', body: JSON.stringify(body)})
       .then(r => {
         tg.HapticFeedback.notificationOccurred('success');
@@ -353,7 +355,7 @@ function sell() {
         receiptBack = 'search'; openReceipt(r.receipt_id, '✅ Продано · ', 'Продажа №' + r.sale_id + ' оформлена.');
       })
       .catch(e => fail('sale-err', e))
-      .finally(() => tg.MainButton.hideProgress());
+      .finally(() => progress(false));
   });
 }
 
@@ -480,8 +482,10 @@ function findReturn(article, preselect) {
   article = (article || '').trim();
   if (!article) return;
   resetRet(); $('ret-article').value = article;
+  const query = ++retQuery;
   api('/api/app/sales-for-return?article=' + encodeURIComponent(article)).then(sales => {
-    const box = $('ret-list');
+    if (query !== retQuery) return;                     // ответ на более старый поиск
+    const box = $('ret-list'); box.replaceChildren();
     sales.forEach(s => {
       const row = document.createElement('div'); row.className = 'sale' + (s.returned ? ' off' : ' click');
       const left = document.createElement('span'); left.textContent = 'Продажа №' + s.sale_id + ' · ' + (s.model || s.article);
@@ -494,8 +498,9 @@ function findReturn(article, preselect) {
       if (preselect && s.sale_id === preselect && !s.returned) pickReturn(s, row);
     });
     if (!sales.length) emptyRow(box, 'Продаж этого артикула за 60 дней нет.');
+    if (preselect && !retSale) $('ret-err').textContent = 'Продажа №' + preselect + ' не найдена среди последних продаж за 60 дней или уже возвращена.';
     $('ret-list-box').classList.remove('hidden');
-  }).catch(e => fail('ret-err', e));
+  }).catch(e => { if (query === retQuery) fail('ret-err', e); });
 }
 
 function pickReturn(s, row) {
@@ -523,11 +528,11 @@ function doReturn() {
   if (price > retSale.price) { $('ret-err').textContent = 'Сумма возврата не может быть больше суммы продажи ' + fmt(retSale.price) + '.'; return; }
   tg.showConfirm('Возврат по продаже №' + retSale.sale_id + ' (' + (retSale.model || retSale.article) + '): выплата ' + fmt(price) + ', ' + retPay + '?', ok => {
     if (!ok) return;
-    tg.MainButton.showProgress();
+    progress(true);
     api('/api/app/return', {method: 'POST', body: JSON.stringify({sale_id: retSale.sale_id, price, payment: retPay})})
       .then(r => { tg.HapticFeedback.notificationOccurred('success'); resetRet(); $('ret-article').value = ''; updateMain(); tg.showAlert('✅ ' + r.text); })
       .catch(e => fail('ret-err', e))
-      .finally(() => tg.MainButton.hideProgress());
+      .finally(() => progress(false));
   });
 }
 
@@ -572,11 +577,11 @@ function doTradein() {
   const what = diff > 0 ? 'доплата клиента ' + fmt(diff) : diff < 0 ? 'выплата клиенту ' + fmt(-diff) : 'без доплаты';
   tg.showConfirm('Trade-In: ' + tiNew.model + ' за ' + fmt(new_price) + ', зачёт ' + fmt(old_value) + ', ' + what + (diff ? ' (' + tiPay + ')' : '') + '?', ok => {
     if (!ok) return;
-    tg.MainButton.showProgress();
+    progress(true);
     api('/api/app/tradein', {method: 'POST', body: JSON.stringify(body)})
       .then(r => { tg.HapticFeedback.notificationOccurred('success'); tg.showAlert('✅ ' + r.text); resetTi(); })
       .catch(e => fail('ti-err', e))
-      .finally(() => tg.MainButton.hideProgress());
+      .finally(() => progress(false));
   });
 }
 
@@ -694,6 +699,7 @@ if (!tg || !tg.initData) {
     tg.HapticFeedback.selectionChanged(); updateMain();
   });
   tg.MainButton.onClick(() => {
+    if (busy) return;                                   // запрос уже идёт — второе нажатие не оформит повторно
     if (screen === 'product' && product && payment) sell();
     else if (screen === 'tradein' && tiNew) doTradein();
     else if (screen === 'ret' && retSale && retPay) doReturn();

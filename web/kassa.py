@@ -315,9 +315,9 @@ def _item(data):
 def old_item_store_check(user, item):
     """Trade-In: наше сдаваемое изделие возвращается на остаток своего магазина — сотрудник, закреплённый за другим
     магазином, такой trade-in не оформляет (иначе вырос бы остаток чужого магазина)."""
-    if item.get('article') and foreign_store_error(user, item.get('store_id'), item.get('store')):
-        raise HTTPException(400, f"Сдаваемое изделие {item['article']} числится в магазине «{item.get('store') or 'другом'}» — "
-                                 "trade-in с ним оформляет сотрудник этого магазина или администратор.")
+    error = item.get('article') and foreign_store_error(user, item.get('store_id'), item.get('store'), 'tradein_old')
+    if error:
+        raise HTTPException(400, error)
 
 
 def _result(ok, result, failed):

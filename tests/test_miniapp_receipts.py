@@ -180,3 +180,14 @@ def test_sale_survives_delivery_error(tg, client, monkeypatch):  # noqa: F811
     monkeypatch.setattr(kassa, "receipt_delivery", boom)
     r = client.post("/api/app/sale", json={"article": "A100", "price": 150000, "payment": "Kaspi"}, headers=_h(CASHIER))
     assert r.status_code == 200 and r.json()["receipt"] is None and r.json()["receipt_id"]
+
+
+def test_tradein_old_item_store_checked_in_db(tg):
+    """Проверка в транзакции: обойти её через бот или другой путь нельзя."""
+    from core.database import create_trade_in_record
+    ok, msg = create_trade_in_record(new_product_article="A100", new_sale_price=150000, old_item_value=10000,
+                                     price_difference=140000, payment_type_difference="Kaspi",
+                                     user_id=_uid("cashier"), store_id=1, old_product_article="A200")
+    assert not ok and "Отау Сауда" in msg
+    assert db_query("SELECT quantity FROM products WHERE article_number='A200'")[0]['quantity'] == 1
+    assert db_query("SELECT quantity FROM products WHERE article_number='A100'")[0]['quantity'] == 3
