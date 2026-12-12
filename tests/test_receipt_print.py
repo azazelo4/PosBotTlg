@@ -47,3 +47,10 @@ def test_kassa_receipt_and_journal(tg, client):  # noqa: F811
     assert "ТОВАРНЫЙ ЧЕК" in client.get(f"/kassa/receipt/{rid}").text
     journal = client.get("/kassa/api/shift", headers={"X-Kassa": "1"}).json()["journal"]
     assert journal[0]["receipt"] == rid
+
+    # чужой чек (продажа администратора в другом магазине) кассиру не открыть
+    admin = db_query("SELECT id FROM users WHERE role='admin'")[0]['id']
+    from core.database import record_receipt as rr
+    ok, other = rr([(_pid("A200"), 20000)], admin, "Наличные")
+    db_query("UPDATE receipts SET store_id=2 WHERE id=%s", (other['receipt_id'],))
+    assert client.get(f"/kassa/receipt/{other['receipt_id']}").status_code == 403

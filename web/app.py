@@ -648,15 +648,20 @@ def public_receipt(request: Request, token: str):
 
 # ---------------------------------------------------------------- товарный чек (не фискальный) по запросу
 
-def _receipt_print(request, receipt_id, user):
-    """Товарный чек для печати. Сотрудник, закреплённый за магазином, — только чеки своего магазина."""
+def _receipt_print(request, receipt_id, user, kassa_store=None):
+    """Товарный чек для печати. Сотрудник, закреплённый за магазином, — только чеки своего магазина; кассир на кассе
+    ПК — чеки магазина, выбранного на кассе, или свои."""
     receipt = get_receipt(receipt_id=receipt_id)
     if not receipt:
         raise HTTPException(404, "Чек не найден.")
     own = own_store(user)
-    if own and receipt['store_id'] and receipt['store_id'] != own:
+    if own and receipt['store_id'] != own:
         raise HTTPException(403, "Чек другого магазина.")
-    returned = sum((it['return_price'] or it['sold_price']) for it in receipt['items'] if it['return_id'])
+    if (user.get('role') == 'cashier' and receipt['user_id'] != user['id']
+            and (not kassa_store or receipt['store_id'] != kassa_store)):
+        raise HTTPException(403, "Чек другого магазина.")
+    returned = sum((it['return_price'] if it['return_price'] is not None else it['sold_price'])
+                   for it in receipt['items'] if it['return_id'])
     return templates.TemplateResponse(request, "receipt_print.html", {
         "receipt": receipt, "returned": returned, "words": amount_words(receipt['total']), "user": user,
         "org": config.ORG_NAME, "bin": config.ORG_BIN, "footer": config.RECEIPT_FOOTER},
@@ -673,6 +678,8 @@ def receipts_page(request: Request, q: str = "", start: str = "", end: str = "",
         store_id = own
     if not (q.strip() or s or e):
         s = e = today()                                     # по умолчанию — сегодняшние чеки
+    if s and e and e < s:
+        s, e = e, s
     bounds = day_bounds(s or e, e or s) if (s or e) else (None, None)
     rows = search_receipts(q, *bounds, store_id=store_id) or []
     return render(request, "receipts.html", user, rows=rows, q=q, start=s, end=e, store=store_id,
@@ -687,7 +694,7 @@ def receipt_print(request: Request, receipt_id: int, user=Depends(current_user))
 @app.get("/kassa/receipt/{receipt_id}", response_class=HTMLResponse)
 def kassa_receipt_print(request: Request, receipt_id: int, user=Depends(kassa.kassa_user)):
     """Товарный чек с кассы на ПК (сессия кассы)."""
-    return _receipt_print(request, receipt_id, user)
+    return _receipt_print(request, receipt_id, user, kassa_store=kassa.kassa_store_id(request, user))
 
 
 @app.get("/customers", response_class=HTMLResponse)
