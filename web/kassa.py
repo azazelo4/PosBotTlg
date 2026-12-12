@@ -392,6 +392,7 @@ def receipt_delivery(receipt_id, customer=None):
     tg = receipt_text.bot_link(bot_username(), receipt)
     phone = (customer or {}).get("phone")
     return {"id": receipt['id'], "url": f"/r/{receipt['public_token']}", "public_url": receipt_text.public_url(receipt),
+            "print": f"/r/{receipt['public_token']}/print", "whatsapp_text": receipt_text.whatsapp_text(receipt),
             "telegram": tg, "qr": qr_svg(tg) if tg else None,
             "whatsapp": receipt_text.whatsapp_url(normalize_phone(phone), receipt) if phone else None,
             "telegram_auto": bool(receipt.get('customer_chat'))}

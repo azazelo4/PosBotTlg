@@ -220,7 +220,7 @@ def test_mini_app_sale_flow(tg, client, unbound_staff):
     sale = db_query("SELECT * FROM sales")[0]
     assert sale['sold_price'] == 145000 and sale['payment_type'] == 'Kaspi'
     assert db_query("SELECT quantity FROM products WHERE article_number='A100'")[0]['quantity'] == 2
-    assert client.get("/api/app/me", headers=headers).json()["today"][0]["price"] == 145000
+    assert client.get("/api/app/me", headers=headers).json()["today"][0]["total"] == 145000
     assert client.post("/api/app/sale", json={"article": "A300", "price": 90000, "payment": "Kaspi"},
                        headers=headers).json()["error"] == "Товара нет в наличии."
 
