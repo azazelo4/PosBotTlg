@@ -130,3 +130,64 @@ def test_money_plain():
     assert money_plain(151000) == "151 000"
     assert money_plain("1234.50") == "1 234,50"
     assert money_plain(None) == "0"
+
+
+def test_return(tg, client):  # noqa: F811
+    login(tg, CASHIER)
+    h = _h(CASHIER)
+    r = client.post("/api/app/sale", json={"article": "A100", "price": 150000, "payment": "Kaspi"}, headers=h).json()
+    sale_id, rid = r["sale_id"], r["receipt_id"]
+    # из карточки чека: у позиции есть id продажи для возврата
+    assert client.get(f"/api/app/receipts/{rid}", headers=h).json()["items"][0]["sale_id"] == sale_id
+    sales = client.get("/api/app/sales-for-return", params={"article": "A100"}, headers=h).json()
+    assert [s["sale_id"] for s in sales] == [sale_id] and not sales[0]["returned"]
+    bad = client.post("/api/app/return", json={"sale_id": sale_id, "price": 160000, "payment": "Kaspi"}, headers=h)
+    assert bad.status_code == 400 and "больше суммы продажи" in bad.json()["error"]
+    ok = client.post("/api/app/return", json={"sale_id": sale_id, "price": 150000, "payment": "Kaspi"}, headers=h)
+    assert ok.status_code == 200 and "Возврат №" in ok.json()["text"]
+    assert db_query("SELECT quantity FROM products WHERE article_number='A100'")[0]['quantity'] == 3
+    ret = db_query("SELECT * FROM returns")[0]
+    assert ret['original_sale_id'] == sale_id and int(ret['return_price']) == 150000 and ret['store_id'] == 1
+    again = client.post("/api/app/return", json={"sale_id": sale_id, "price": 1000, "payment": "Kaspi"}, headers=h)
+    assert again.status_code == 400
+    assert client.get("/api/app/sales-for-return", params={"article": "A100"}, headers=h).json()[0]["returned"]
+    card = client.get(f"/api/app/receipts/{rid}", headers=h).json()
+    assert card["items"][0]["returned"]
+    # продажа другого магазина: кассир ЦУМа её не видит и не возвращает
+    ok_, other = record_receipt([(_pid("A200"), 20000)], _uid("admin"), "Наличные")
+    r = client.get("/api/app/sales-for-return", params={"article": "A200"}, headers=h)
+    assert r.status_code == 400 and "Отау Сауда" in r.json()["error"]
+    r = client.post("/api/app/return", json={"sale_id": other['sale_ids'][0], "price": 20000, "payment": "Наличные"},
+                    headers=h)
+    assert r.status_code == 400
+    assert "Возврат" in client.get("/app").text
+
+
+def test_tradein_old_item_of_other_store_rejected(tg, client):  # noqa: F811
+    login(tg, CASHIER)
+    r = client.post("/api/app/tradein", json={"item": {"article": "A200"}, "old_value": 10000, "new_article": "A100",
+                                              "new_price": 150000, "payment": "Kaspi"}, headers=_h(CASHIER))
+    assert r.status_code == 400 and "Отау Сауда" in r.json()["error"]
+    assert db_query("SELECT quantity FROM products WHERE article_number='A200'")[0]['quantity'] == 1
+    assert db_query("SELECT COUNT(*) n FROM trade_ins")[0]['n'] == 0
+
+
+def test_sale_survives_delivery_error(tg, client, monkeypatch):  # noqa: F811
+    login(tg, CASHIER)
+
+    def boom(*a, **k):
+        raise RuntimeError("нет связи")
+    monkeypatch.setattr(kassa, "receipt_delivery", boom)
+    r = client.post("/api/app/sale", json={"article": "A100", "price": 150000, "payment": "Kaspi"}, headers=_h(CASHIER))
+    assert r.status_code == 200 and r.json()["receipt"] is None and r.json()["receipt_id"]
+
+
+def test_tradein_old_item_store_checked_in_db(tg):
+    """Проверка в транзакции: обойти её через бот или другой путь нельзя."""
+    from core.database import create_trade_in_record
+    ok, msg = create_trade_in_record(new_product_article="A100", new_sale_price=150000, old_item_value=10000,
+                                     price_difference=140000, payment_type_difference="Kaspi",
+                                     user_id=_uid("cashier"), store_id=1, old_product_article="A200")
+    assert not ok and "Отау Сауда" in msg
+    assert db_query("SELECT quantity FROM products WHERE article_number='A200'")[0]['quantity'] == 1
+    assert db_query("SELECT quantity FROM products WHERE article_number='A100'")[0]['quantity'] == 3

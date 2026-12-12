@@ -301,7 +301,7 @@ def _item(data):
         if not p:
             raise HTTPException(404, f"Артикул {article} не найден. Если изделие не наше — выберите «Без артикула».")
         return {"article": p['article_number'], "description": p.get('model'), "metal_type": p.get('metal_type'),
-                "weight": p.get('weight')}
+                "weight": p.get('weight'), "store_id": p.get('store_id'), "store": p.get('Store')}
     metal = data.get("metal")
     if metal not in METAL_TYPES:
         raise HTTPException(400, "Выберите металл изделия.")
@@ -310,6 +310,14 @@ def _item(data):
         raise HTTPException(400, "Вес изделия — положительное число граммов, например 3.45.")
     description = str(data.get("description") or "").strip()[:500] or None
     return {"article": None, "description": description, "metal_type": metal, "weight": round(weight, 3)}
+
+
+def old_item_store_check(user, item):
+    """Trade-In: наше сдаваемое изделие возвращается на остаток своего магазина — сотрудник, закреплённый за другим
+    магазином, такой trade-in не оформляет (иначе вырос бы остаток чужого магазина)."""
+    error = item.get('article') and foreign_store_error(user, item.get('store_id'), item.get('store'), 'tradein_old')
+    if error:
+        raise HTTPException(400, error)
 
 
 def _result(ok, result, failed):
@@ -400,6 +408,11 @@ def receipt_delivery(receipt_id, customer=None):
 
 @router.get("/sales-for-return")
 def sales_for_return(article: str, user=Depends(kassa_user)):
+    return find_sales_for_return(article, user)
+
+
+def find_sales_for_return(article, user):
+    """Продажи артикула за 60 дней для возврата (кассы ПК и Mini App): сотрудник магазина — только своего."""
     store_id = own_store(user)
     sales = get_sales_for_return(article.strip(), store_id=store_id)
     if sales is None:
@@ -416,6 +429,11 @@ def sales_for_return(article: str, user=Depends(kassa_user)):
 @router.post("/return")
 async def do_return(request: Request, user=Depends(kassa_user), _=Depends(same_origin)):
     body = await request.json()
+    return make_return(body, user, kassa_store_id(request, user), "Касса ПК")
+
+
+def make_return(body, user, store_id, where):
+    """Возврат по продаже {"sale_id", "price", "payment"} (кассы ПК и Mini App)."""
     try:
         sale_id = int(body.get("sale_id"))
     except (TypeError, ValueError):
@@ -427,9 +445,9 @@ async def do_return(request: Request, user=Depends(kassa_user), _=Depends(same_o
     if price > s['sold_price']:
         raise HTTPException(400, f"Сумма возврата не может быть больше суммы продажи {money(s['sold_price'])}.")
     payment = _payment(body.get("payment"), "способ выплаты")
-    return_id = _result(*create_return_record(sale_id, s['article_number'], price, payment, user['id'],
-                                              kassa_store_id(request, user)), "Возврат не оформлен")
-    logger.info("Касса ПК: возврат #%s по продаже #%s (%s)", return_id, sale_id, user['id'])
+    return_id = _result(*create_return_record(sale_id, s['article_number'], price, payment, user['id'], store_id),
+                        "Возврат не оформлен")
+    logger.info("%s: возврат #%s по продаже #%s (%s)", where, return_id, sale_id, user['id'])
     return {"id": return_id, "text": f"Возврат №{return_id}: {money(price)}, {payment}. Товар вернулся на склад."}
 
 
@@ -452,6 +470,7 @@ async def buyback(request: Request, user=Depends(kassa_user), _=Depends(same_ori
 async def tradein(request: Request, user=Depends(kassa_user), _=Depends(same_origin)):
     body = await request.json()
     item = _item(body.get("item"))
+    old_item_store_check(user, item)
     old_value = _money(body.get("old_value"), "оценку сдаваемого изделия")
     p = _for_sale(body.get("new_article"))
     if p['article_number'] == item['article']:
