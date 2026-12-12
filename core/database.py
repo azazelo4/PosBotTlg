@@ -944,17 +944,19 @@ def get_receipt(cursor, receipt_id=None, token=None):
 
 
 @with_connection
-def search_receipts(cursor, query=None, start_dt=None, end_dt=None, store_id=None, limit=100):
-    """Чеки для «Касса → Чеки»: по номеру (123 или №123), артикулу, телефону или имени покупателя, за период."""
+def search_receipts(cursor, query=None, start_dt=None, end_dt=None, store_id=None, limit=100, user_id=None):
+    """Чеки для «Касса → Чеки» и Mini App: по номеру (123 или №123), артикулу, телефону или имени покупателя, за
+    период; user_id — только чеки этого сотрудника."""
     where, params = [], []
     q = (query or "").strip().lstrip("№#").strip()
     if q:
-        digits = re.sub(r"\D", "", q)
+        digits = re.sub(r"[^0-9]", "", q)
+        like = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         conds = ["EXISTS (SELECT 1 FROM sales s JOIN products p ON p.id = s.product_id "
                  "WHERE s.receipt_id = r.id AND (p.article_number = %s OR p.barcode = %s))",
                  "c.name LIKE %s"]
-        params += [q, q, f"%{q}%"]
-        if q.isdigit():
+        params += [q, q, f"%{like}%"]
+        if q.isdecimal() and q.isascii() and len(q) < 12:
             conds.insert(0, "r.id = %s")
             params.insert(0, int(q))
         if len(digits) >= 6:
@@ -970,6 +972,10 @@ def search_receipts(cursor, query=None, start_dt=None, end_dt=None, store_id=Non
     if store_id:
         where.append("r.store_id = %s")
         params.append(store_id)
+    if user_id:
+        where.append("r.user_id = %s")
+        params.append(user_id)
+    cursor.execute("SET SESSION group_concat_max_len = 65535")   # иначе список изделий обрезается на 1024 байтах
     cursor.execute(f"""SELECT r.id, r.created_at, r.total, r.items_count, r.payment_type, r.source, st.name AS store,
                               u.name AS user_name, c.name AS customer_name, c.phone AS customer_phone,
                               (SELECT GROUP_CONCAT(COALESCE(p.model, p.article_number) ORDER BY s.id SEPARATOR ', ')

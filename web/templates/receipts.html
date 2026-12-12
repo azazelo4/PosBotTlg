@@ -26,5 +26,5 @@
              href="/receipts/{{ r.id }}/print" target="_blank">🧾 Товарный чек</a></td></tr>
   {% else %}<tr><td colspan="8" class="muted">Чеков не найдено.</td></tr>{% endfor %}</tbody>
 </table></div>
-{% if rows | length >= 100 %}<p class="muted">Показаны последние 100 — уточните поиск или период.</p>{% endif %}
+{% if more %}<p class="muted">Показаны последние {{ limit }} — уточните поиск или период.</p>{% endif %}
 {% endblock %}

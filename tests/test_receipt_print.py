@@ -21,22 +21,22 @@ def test_receipts_search_and_print(tg):
     admin = db_query("SELECT id FROM users WHERE role='admin'")[0]['id']
     ok, r1 = record_receipt([(_pid("A100"), 151000)], admin, "Наличные")
     ok, r2 = record_receipt([(_pid("A200"), 20000)], admin, "Kaspi")
-    client = _web(tg, MANAGER)
+    web = _web(tg, MANAGER)
     db_query("UPDATE users SET store_id=NULL WHERE role='manager'")
-    page = client.get("/receipts").text                                     # сегодня
+    page = web.get("/receipts").text                                     # сегодня
     assert f"/receipts/{r1['receipt_id']}/print" in page and f"/receipts/{r2['receipt_id']}/print" in page
-    page = client.get("/receipts", params={"q": "A200"}).text
+    page = web.get("/receipts", params={"q": "A200"}).text
     assert f"/receipts/{r2['receipt_id']}/print" in page and f"/receipts/{r1['receipt_id']}/print" not in page
-    page = client.get("/receipts", params={"q": f"№{r1['receipt_id']}"}).text
+    page = web.get("/receipts", params={"q": f"№{r1['receipt_id']}"}).text
     assert f"/receipts/{r1['receipt_id']}/print" in page
-    doc = client.get(f"/receipts/{r1['receipt_id']}/print").text
+    doc = web.get(f"/receipts/{r1['receipt_id']}/print").text
     assert f"ТОВАРНЫЙ ЧЕК № {r1['receipt_id']}" in doc and "A100" in doc and "151 000" in doc
     assert "Сто пятьдесят одна тысяча тенге 00 тиын" in doc and "М.П." in doc
-    assert client.get("/receipts/999999/print").status_code == 404
+    assert web.get("/receipts/999999/print").status_code == 404
     # менеджер другого магазина не видит чек ЦУМа
     db_query("UPDATE users SET store_id=2 WHERE role='manager'")
-    assert client.get(f"/receipts/{r1['receipt_id']}/print").status_code == 403
-    assert f"/receipts/{r1['receipt_id']}/print" not in client.get("/receipts", params={"q": "A100"}).text
+    assert web.get(f"/receipts/{r1['receipt_id']}/print").status_code == 404
+    assert f"/receipts/{r1['receipt_id']}/print" not in web.get("/receipts", params={"q": "A100"}).text
 
 
 def test_kassa_receipt_and_journal(tg, client):  # noqa: F811
@@ -50,7 +50,6 @@ def test_kassa_receipt_and_journal(tg, client):  # noqa: F811
 
     # чужой чек (продажа администратора в другом магазине) кассиру не открыть
     admin = db_query("SELECT id FROM users WHERE role='admin'")[0]['id']
-    from core.database import record_receipt as rr
-    ok, other = rr([(_pid("A200"), 20000)], admin, "Наличные")
+    ok, other = record_receipt([(_pid("A200"), 20000)], admin, "Наличные")
     db_query("UPDATE receipts SET store_id=2 WHERE id=%s", (other['receipt_id'],))
-    assert client.get(f"/kassa/receipt/{other['receipt_id']}").status_code == 403
+    assert client.get(f"/kassa/receipt/{other['receipt_id']}").status_code == 404

@@ -38,10 +38,10 @@ from core import logsafe
 from core import settings_store
 from handlers.buttons import PAYMENT_TYPES, ROLE_TITLES
 from utils import receipt_text
-from core.database import (search_receipts, own_store, min_price_blocked, min_price_message, set_min_price_lock, get_receipt, get_job_run, marking_required, ensure_admin, get_connection, get_stores, get_store_counts, create_store, update_store, set_user_store, init_pool, get_user_by_id, get_user_by_chat_id, search_products, get_product_by_id,
+from core.database import (search_receipts, record_receipt, create_trade_in_record, own_store, min_price_blocked, min_price_message, set_min_price_lock, get_receipt, get_job_run, marking_required, ensure_admin, get_connection, get_stores, get_store_counts, create_store, update_store, set_user_store, init_pool, get_user_by_id, get_user_by_chat_id, search_products, get_product_by_id,
                       get_product_by_article, get_products_by_articles, get_products_for_labels, add_product_to_db,
                       update_product, get_stock_report_data, get_low_stock_products, get_period_operations,
-                      record_sale, get_today_sales_by_user, get_all_users, add_user_to_db, change_user_role_function,
+                      get_all_users, add_user_to_db, change_user_role_function,
                       deactivate_user_in_db, update_user_phone, create_cash_deposit_record, recent_cash_operations, foreign_store_error)
 from core.schema import METAL_TYPES, PRODUCT_TYPES, ensure_schema
 from utils.catalog_import import build_plan, apply_plan, attach_photos, FIELD_TITLES
@@ -66,7 +66,15 @@ BASE = Path(__file__).parent
 templates = Jinja2Templates(directory=str(BASE / "templates"))
 templates.env.filters['money'] = money
 templates.env.filters['birthday'] = format_birthday
-templates.env.filters['money_plain'] = lambda v: f"{int(round(float(v or 0))):,}".replace(",", " ")
+templates.env.filters['money_plain'] = lambda v: money_plain(v)
+
+
+def money_plain(value):
+    """Сумма для печатных форм: «151 000», с тиынами — «1 234,50» (без округления до целых)."""
+    amount = Decimal(str(value or 0)).quantize(Decimal("0.01"))
+    whole = f"{int(amount):,}".replace(",", " ")
+    cents = abs(amount) % 1
+    return whole + (f",{int(cents * 100):02d}" if cents else "")
 
 
 def _num(value):
@@ -652,20 +660,46 @@ def _receipt_print(request, receipt_id, user, kassa_store=None):
     """Товарный чек для печати. Сотрудник, закреплённый за магазином, — только чеки своего магазина; кассир на кассе
     ПК — чеки магазина, выбранного на кассе, или свои."""
     receipt = get_receipt(receipt_id=receipt_id)
+    if not receipt_visible(receipt, user, kassa_store):
+        raise HTTPException(404, "Чек не найден.")        # чужой чек неотличим от несуществующего
+    return _render_receipt_print(request, receipt, user)
+
+
+def receipt_visible(receipt, user, kassa_store=None):
+    """Может ли сотрудник открыть чек: закреплённый за магазином — только чеки своего магазина; кассир — свои чеки
+    или (на кассе ПК) чеки выбранного на кассе магазина."""
     if not receipt:
-        raise HTTPException(404, "Чек не найден.")
+        return False
     own = own_store(user)
     if own and receipt['store_id'] != own:
-        raise HTTPException(403, "Чек другого магазина.")
+        return False
     if (user.get('role') == 'cashier' and receipt['user_id'] != user['id']
             and (not kassa_store or receipt['store_id'] != kassa_store)):
-        raise HTTPException(403, "Чек другого магазина.")
+        return False
+    return True
+
+
+def _render_receipt_print(request, receipt, user, public=False):
+    """public — по ссылке электронного чека: без имени и телефона покупателя (как на странице /r/{token})."""
     returned = sum((it['return_price'] if it['return_price'] is not None else it['sold_price'])
                    for it in receipt['items'] if it['return_id'])
     return templates.TemplateResponse(request, "receipt_print.html", {
-        "receipt": receipt, "returned": returned, "words": amount_words(receipt['total']), "user": user,
+        "receipt": receipt, "returned": returned, "words": amount_words(receipt['total']), "user": user, "public": public,
         "org": config.ORG_NAME, "bin": config.ORG_BIN, "footer": config.RECEIPT_FOOTER},
         headers={"X-Robots-Tag": "noindex", "Cache-Control": "no-store"})
+
+
+RECEIPTS_LIMIT = 100
+
+
+@app.get("/r/{token}/print", response_class=HTMLResponse)
+def public_receipt_print(request: Request, token: str):
+    """Товарный чек по ссылке электронного чека (тот же случайный токен): его открывают из Mini App и отправляют
+    покупателю."""
+    receipt = get_receipt(token=token) if len(token) == 32 and token.isalnum() else None
+    if not receipt:
+        raise HTTPException(404, "Чек не найден.")
+    return _render_receipt_print(request, receipt, None, public=True)
 
 
 @app.get("/receipts", response_class=HTMLResponse)
@@ -681,9 +715,10 @@ def receipts_page(request: Request, q: str = "", start: str = "", end: str = "",
     if s and e and e < s:
         s, e = e, s
     bounds = day_bounds(s or e, e or s) if (s or e) else (None, None)
-    rows = search_receipts(q, *bounds, store_id=store_id) or []
-    return render(request, "receipts.html", user, rows=rows, q=q, start=s, end=e, store=store_id,
-                  stores=get_stores() or [], fixed_store=bool(own))
+    rows = search_receipts(q, *bounds, store_id=store_id, limit=RECEIPTS_LIMIT + 1) or []
+    return render(request, "receipts.html", user, rows=rows[:RECEIPTS_LIMIT], more=len(rows) > RECEIPTS_LIMIT,
+                  limit=RECEIPTS_LIMIT, q=q, start=s, end=e, store=store_id, stores=get_stores() or [],
+                  fixed_store=bool(own))
 
 
 @app.get("/receipts/{receipt_id}/print", response_class=HTMLResponse)
@@ -1535,17 +1570,22 @@ def kassa_page(request: Request):
 
 @app.get("/app", response_class=HTMLResponse)
 def mini_app(request: Request):
-    return templates.TemplateResponse(request, "app.html", {"payment_types": PAYMENT_TYPES})
+    return templates.TemplateResponse(request, "app.html", {"payment_types": PAYMENT_TYPES, "metals": METAL_TYPES})
 
 
 @app.get("/api/app/me")
 def api_me(user=Depends(app_user)):
-    start_dt, end_dt = day_bounds(today(), today())
-    sales = get_today_sales_by_user(user['id'], start_dt, end_dt) or []
+    receipts = search_receipts(None, *day_bounds(today(), today()), user_id=user['id'], limit=200) or []
     return {"name": user['name'], "role": user['role'],
             "inventory": [r['store'] for r in inventory.joinable(user)],
-            "today": [{"id": s['id'], "time": s['sale_date'].strftime('%H:%M'), "article": s['article_number'],
-                       "model": s['model'], "price": int(s['sold_price']), "payment": s['payment_type']} for s in sales]}
+            "today": [_receipt_row(r) for r in receipts]}
+
+
+def _receipt_row(r):
+    return {"id": r['id'], "time": r['created_at'].strftime('%H:%M'), "date": r['created_at'].strftime('%d.%m.%Y'),
+            "items": r['items'] or "", "count": r['items_count'], "total": int(r['total']),
+            "payment": r['payment_type'], "store": r['store'], "seller": r['user_name'],
+            "customer": " ".join(x for x in (r['customer_name'], r['customer_phone']) if x)}
 
 
 @app.get("/api/app/product")
@@ -1571,23 +1611,89 @@ async def api_sale(request: Request, user=Depends(app_user)):
     if not product:
         raise HTTPException(404, "Товар не найден.")
     price = parse_money(str(body.get("price", "")))
-    payment = body.get("payment")
-    if payment not in PAYMENT_TYPES:
-        raise HTTPException(400, "Выберите способ оплаты.")
     if price is None or price <= 0:
         raise HTTPException(400, "Введите сумму продажи.")
     price = price.quantize(Decimal('1'))
+    payment = kassa._payments(body)                   # один способ или смешанная оплата (суммы = итогу)
     if min_price_blocked(product, price, user['role']):
         raise HTTPException(400, min_price_message(product))
     if (product['quantity'] or 0) <= 0:
         raise HTTPException(400, "Товара нет в наличии.")
     if marking_required(product):
         raise HTTPException(400, "Маркируемый товар: продажа по коду маркировки — на кассе ПК со сканером или в боте.")
-    ok, result = record_sale(product['id'], product['article_number'], user['id'], price, payment)
+    ok, result = record_receipt([(product['id'], price)], user['id'], payment, user.get('store_id'))
     if not ok:
         raise HTTPException(400, result)
-    logger.info("Mini App: продажа #%s, %s за %s (%s)", result, product['article_number'], price, user['id'])
-    return {"sale_id": result, "price": int(price), "payment": payment, "model": product['model']}
+    logger.info("Mini App: чек #%s, %s за %s (%s)", result['receipt_id'], product['article_number'], price, user['id'])
+    return {"sale_id": result['sale_ids'][0], "receipt_id": result['receipt_id'], "price": int(price),
+            "payment": result['payment'], "model": product['model'],
+            "receipt": kassa.receipt_delivery(result['receipt_id'])}
+
+
+@app.post("/api/app/tradein")
+async def api_tradein(request: Request, user=Depends(app_user)):
+    """Trade-In из Mini App: клиент сдаёт изделие (наше по артикулу или стороннее) в зачёт нового."""
+    body = await request.json()
+    item = kassa._item(body.get("item"))
+    old_value = kassa._money(body.get("old_value"), "оценку сдаваемого изделия")
+    p = kassa._for_sale(body.get("new_article"))
+    if p['article_number'] == item['article']:
+        raise HTTPException(400, "Новый товар не может совпадать со сдаваемым.")
+    store_error = foreign_store_error(user, p.get('store_id'), p.get('Store'))
+    if store_error:
+        raise HTTPException(400, store_error)
+    if marking_required(p):
+        raise HTTPException(400, "Маркируемый товар: trade-in по коду маркировки — на кассе ПК со сканером или в боте.")
+    new_price = kassa._money(body.get("new_price"), "цену нового товара")
+    kassa._check_min(p, new_price, user)
+    diff = new_price - old_value
+    payment = kassa._payment(body.get("payment"), "способ доплаты или выплаты") if diff else None
+    tradein_id = kassa._result(*create_trade_in_record(
+        new_product_article=p['article_number'], new_sale_price=new_price, old_item_value=old_value,
+        price_difference=diff, payment_type_difference=payment, user_id=user['id'], store_id=user.get('store_id'),
+        old_product_article=item['article'], old_item_description=item['description'],
+        old_metal_type=item['metal_type'], old_weight=item['weight']), "Trade-In не оформлен")
+    logger.info("Mini App: trade-in #%s, доплата %s (%s)", tradein_id, diff, user['id'])
+    if diff > 0:
+        tail = f"доплата клиента {money(diff)}, {payment}"
+    elif diff < 0:
+        tail = f"выплата клиенту {money(-diff)}, {payment}"
+    else:
+        tail = "без доплаты"
+    return {"id": tradein_id, "text": f"Trade-In №{tradein_id}: {p['model'] or p['article_number']}, {tail}."}
+
+
+@app.get("/api/app/receipts")
+def api_receipts(q: str = "", start: str = "", end: str = "", user=Depends(app_user)):
+    """Чеки: кассир — свои, менеджер магазина — своего магазина, администратор — все. Без поиска — за сегодня."""
+    s, e = parse_date(start) if start else None, parse_date(end) if end else None
+    if not (q.strip() or s or e):
+        s = e = today()
+    if s and e and e < s:
+        s, e = e, s
+    bounds = day_bounds(s or e, e or s) if (s or e) else (None, None)
+    rows = search_receipts(q, *bounds, store_id=own_store(user),
+                           user_id=user['id'] if user['role'] == 'cashier' else None, limit=RECEIPTS_LIMIT + 1)
+    if rows is None:
+        raise HTTPException(500, "Ошибка базы данных. Попробуйте ещё раз.")
+    return {"receipts": [_receipt_row(r) for r in rows[:RECEIPTS_LIMIT]], "more": len(rows) > RECEIPTS_LIMIT}
+
+
+@app.get("/api/app/receipts/{receipt_id}")
+def api_receipt(receipt_id: int, user=Depends(app_user)):
+    receipt = get_receipt(receipt_id=receipt_id)
+    if not receipt_visible(receipt, user):
+        raise HTTPException(404, "Чек не найден.")
+    return {"id": receipt['id'], "date": receipt['created_at'].strftime('%d.%m.%Y %H:%M'), "store": receipt['store'],
+            "seller": receipt['user_name'], "total": int(receipt['total']),
+            "payment": receipt.get('payment_label') or receipt['payment_type'],
+            "customer": " ".join(x for x in (receipt.get('customer_name'), receipt.get('customer_phone')) if x),
+            "customer_phone": receipt.get('customer_phone') or "",
+            "fiscal": (receipt.get('fiscal') or {}).get('ticket_url'),
+            "items": [{"model": it.get('model') or it['article_number'], "article": it['article_number'],
+                       "details": receipt_text.item_details(it), "price": int(it['sold_price']),
+                       "returned": bool(it.get('return_id'))} for it in receipt['items']],
+            "delivery": kassa.receipt_delivery(receipt['id'])}
 
 
 # ---------------------------------------------------------------- помощь в инвентаризации (продавцы)
