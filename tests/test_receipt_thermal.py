@@ -64,7 +64,7 @@ def test_return_by_receipt_qr(tg, client):  # noqa: F811
     login(tg, CASHIER)
     h = _h(CASHIER)
     rid, token = _receipt()
-    db_query("UPDATE sales SET sale_date = NOW() - INTERVAL 90 DAY WHERE receipt_id=%s", (rid,))   # старше 60 дней
+    db_query("UPDATE sales SET sale_date = NOW() - INTERVAL 40 DAY WHERE receipt_id=%s", (rid,))   # по артикулу (60 дн.) нашлось бы тоже
     for code in (f"R-{token}", f"https://t.me/pos_bot?start=r_{token}", f"https://pos.example.kz/r/{token}"):
         sales = client.get("/api/app/sales-for-return", params={"article": code}, headers=h).json()
         assert [(s["receipt"], s["article"], s["price"], s["payment"], s["returned"]) for s in sales] == \
@@ -81,3 +81,32 @@ def test_return_by_receipt_qr(tg, client):  # noqa: F811
     assert r.status_code == 400 and "не найден" in r.json()["error"]
     page = client.get("/app").text
     assert "QR с товарного чека" in page
+
+
+def test_return_period_setting(tg, client, monkeypatch):  # noqa: F811
+    login(tg, CASHIER)
+    h = _h(CASHIER)
+    rid, token = _receipt()
+    sale_id = db_query("SELECT id FROM sales WHERE receipt_id=%s", (rid,))[0]['id']
+    db_query("UPDATE sales SET sale_date = NOW() - INTERVAL 20 DAY WHERE id=%s", (sale_id,))
+    db_query("UPDATE receipts SET created_at = NOW() - INTERVAL 20 DAY WHERE id=%s", (rid,))
+    monkeypatch.setattr(config, "RETURN_DAYS", 14)
+    assert client.get("/api/app/me", headers=h).json()["return_days"] == 14
+    # по артикулу продажа не находится, по QR — отказ с понятной причиной, оформить напрямую — тоже нельзя
+    assert client.get("/api/app/sales-for-return", params={"article": "A100"}, headers=h).json() == []
+    r = client.get("/api/app/sales-for-return", params={"article": f"R-{token}"}, headers=h)
+    assert r.status_code == 400 and "Срок возврата — 14 дн." in r.json()["error"] and f"Чек №{rid}" in r.json()["error"]
+    r = client.post("/api/app/return", json={"sale_id": sale_id, "price": 150000, "payment": "Kaspi"}, headers=h)
+    assert r.status_code == 400 and "Срок возврата — 14 дн." in r.json()["error"]
+    # 30 дней — в сроке; 0 — без ограничения
+    monkeypatch.setattr(config, "RETURN_DAYS", 30)
+    assert [s["sale_id"] for s in client.get("/api/app/sales-for-return", params={"article": "A100"}, headers=h).json()] == [sale_id]
+    monkeypatch.setattr(config, "RETURN_DAYS", 0)
+    db_query("UPDATE sales SET sale_date = NOW() - INTERVAL 400 DAY WHERE id=%s", (sale_id,))
+    assert client.get("/api/app/sales-for-return", params={"article": f"R-{token}"}, headers=h).status_code == 200
+    r = client.post("/api/app/return", json={"sale_id": sale_id, "price": 150000, "payment": "Kaspi"}, headers=h)
+    assert r.status_code == 200, r.text
+    _, errors = settings_form.collect({"RETURN_DAYS": "-1"}, ("RETURN_DAYS",))
+    assert errors
+    changes, errors = settings_form.collect({"RETURN_DAYS": "14"}, ("RETURN_DAYS",))
+    assert not errors and changes["RETURN_DAYS"] == 14

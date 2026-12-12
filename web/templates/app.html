@@ -237,7 +237,8 @@ const num = v => parseInt(String(v || '').replace(/\D/g, ''), 10) || 0;
 let product = null, payment = null, canBelowMin = false;
 let screen = 'search', tab = 'search', receiptBack = 'receipts', current = null;
 let tiNew = null, tiPay = null, tiOld = 'ours';
-let retSale = null, retPay = null, retQuery = 0, busy = false;
+let retSale = null, retPay = null, retQuery = 0, busy = false, returnDays = 60;
+const retPeriod = () => returnDays ? 'за ' + returnDays + ' дн.' : '';
 
 function api(path, opts = {}) {
   return fetch(path, {...opts, headers: {'Content-Type': 'application/json', 'X-Telegram-Init-Data': tg.initData, ...(opts.headers || {})}})
@@ -377,6 +378,7 @@ function emptyRow(box, text) { const p = document.createElement('div'); p.classN
 function loadToday() {
   api('/api/app/me').then(me => {
     canBelowMin = me.role === 'admin' || me.role === 'manager';
+    returnDays = me.return_days;
     $('inv-banner').classList.toggle('hidden', !(me.inventory && me.inventory.length));
     $('inv-store').textContent = (me.inventory || []).join(', ');
     const box = $('today'); box.replaceChildren();
@@ -486,7 +488,7 @@ function findReturn(article, preselect) {
   api('/api/app/sales-for-return?article=' + encodeURIComponent(article)).then(sales => {
     if (query !== retQuery) return;                     // ответ на более старый поиск
     const box = $('ret-list'); box.replaceChildren();
-    $('ret-head').textContent = sales.length && sales[0].receipt ? 'Чек №' + sales[0].receipt + ' — выберите позицию' : 'Продажи за 60 дней';
+    $('ret-head').textContent = sales.length && sales[0].receipt ? 'Чек №' + sales[0].receipt + ' — выберите позицию' : ('Продажи ' + retPeriod()).trim();
     if (sales.length && sales[0].receipt) $('ret-article').value = '';      // в поле — не длинная ссылка из QR
     sales.forEach(s => {
       const row = document.createElement('div'); row.className = 'sale' + (s.returned ? ' off' : ' click');
@@ -499,8 +501,8 @@ function findReturn(article, preselect) {
       box.append(row);
       if (preselect && s.sale_id === preselect && !s.returned) pickReturn(s, row);
     });
-    if (!sales.length) emptyRow(box, 'Продаж этого артикула за 60 дней нет.');
-    if (preselect && !retSale) $('ret-err').textContent = 'Продажа №' + preselect + ' не найдена среди последних продаж за 60 дней или уже возвращена.';
+    if (!sales.length) emptyRow(box, 'Продаж этого артикула ' + retPeriod() + ' нет.');
+    if (preselect && !retSale) $('ret-err').textContent = 'Продажа №' + preselect + ' не найдена среди последних продаж ' + retPeriod() + ', уже возвращена или вне срока возврата.';
     $('ret-list-box').classList.remove('hidden');
   }).catch(e => { if (query === retQuery) fail('ret-err', e); });
 }

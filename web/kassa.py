@@ -21,7 +21,7 @@ from fastapi.responses import StreamingResponse
 
 from core import config
 from handlers.buttons import PAYMENT_TYPES, ROLE_TITLES
-from core.database import (PRICE_OVERRIDE_ROLES, min_price_blocked, min_price_message, get_user_by_id, get_stores, get_product_by_article, record_receipt, MAX_RECEIPT_ITEMS, get_receipt,
+from core.database import (return_days, return_period_error, PRICE_OVERRIDE_ROLES, min_price_blocked, min_price_message, get_user_by_id, get_stores, get_product_by_article, record_receipt, MAX_RECEIPT_ITEMS, get_receipt,
                       find_by_mark_code, marking_required, SELLABLE_CODE, CODE_STATUS_TITLES, get_sales_for_return,
                       get_sale_details_by_id, create_return_record, create_buyback_record, create_trade_in_record,
                       create_cash_withdrawal_record, get_period_operations, create_kassa_login, consume_kassa_login, foreign_store_error, own_store)
@@ -233,7 +233,7 @@ def me(request: Request, user=Depends(kassa_user)):
         "role": ROLE_TITLES.get(user['role'], user['role']),
         "fixed_store": bool(user.get('store_id')), "store_id": kassa_store_id(request, user),
         "stores": [{"id": s['id'], "name": s['name']} for s in stores],
-        "payment_types": list(PAYMENT_TYPES), "metal_types": list(METAL_TYPES),
+        "payment_types": list(PAYMENT_TYPES), "metal_types": list(METAL_TYPES), "return_days": return_days(),
         "org": config.ORG_NAME or "",
         "inventory": [r['store'] for r in inventory.joinable(user, kassa_store_id(request, user))],
         "can_below_min": user['role'] in PRICE_OVERRIDE_ROLES,
@@ -416,7 +416,7 @@ def sales_for_return(article: str, user=Depends(kassa_user)):
 
 
 def find_sales_for_return(article, user):
-    """Продажи артикула за 60 дней для возврата (кассы ПК и Mini App): сотрудник магазина — только своего."""
+    """Продажи артикула за срок возврата (кассы ПК и Mini App): сотрудник магазина — только своего."""
     token = receipt_text.token_from_code(article)
     if token:
         return _receipt_sales_for_return(token, user)
@@ -434,10 +434,13 @@ def find_sales_for_return(article, user):
 
 
 def _receipt_sales_for_return(token, user):
-    """Отсканировали QR товарного чека: все позиции этого чека (без ограничения 60 дней — чек у клиента на руках)."""
+    """Отсканировали QR товарного чека: все позиции этого чека, если не истёк срок возврата."""
     receipt = get_receipt(token=token)
     if not receipt:
         raise HTTPException(400, "Чек по этому QR не найден.")
+    expired = return_period_error(receipt['created_at'])
+    if expired:
+        raise HTTPException(400, f"Чек №{receipt['id']}. {expired}")
     error = foreign_store_error(user, receipt['store_id'], receipt.get('store'), 'return')
     if error:
         raise HTTPException(400, error)

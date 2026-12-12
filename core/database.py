@@ -3,7 +3,7 @@ import re
 import secrets
 import threading
 import time
-from datetime import timedelta
+from datetime import datetime, timedelta
 from functools import wraps
 
 import mysql.connector
@@ -997,11 +997,27 @@ def own_store(user):
     return user.get('store_id') or None
 
 
+def return_days():
+    """Срок возврата из настроек, дней; 0 — без ограничения."""
+    days = config.RETURN_DAYS
+    return days if isinstance(days, int) and days > 0 else 0
+
+
+def return_period_error(sale_date):
+    """Текст отказа, если срок возврата по продаже истёк (считается по календарным дням), иначе None."""
+    days = return_days()
+    if days and sale_date and sale_date < now().replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=days):
+        return (f"Срок возврата — {days} дн.: продажа от {sale_date.strftime('%d.%m.%Y')} уже вне срока. "
+                "Срок меняется в настройках.")
+    return None
+
+
 @with_connection
-def get_sales_for_return(cursor, article_number, days=60, store_id=None):
-    """Продажи артикула за последние N дней с отметкой, был ли уже возврат. store_id — только продажи этого
+def get_sales_for_return(cursor, article_number, days=None, store_id=None):
+    """Продажи артикула за срок возврата (настройка; 0 — без ограничения) с отметкой, был ли уже возврат. store_id — только продажи этого
     магазина (сотрудник, закреплённый за магазином): фильтр до LIMIT, иначе старая продажа своего магазина
     могла не попасть в выдачу из-за более новых продаж того же изделия в другом."""
+    days = return_days() if days is None else days
     product_id = product_id_from_code(article_number)
     if product_id:
         cursor.execute("SELECT article_number FROM products WHERE id = %s", (product_id,))
@@ -1026,7 +1042,8 @@ def get_sales_for_return(cursor, article_number, days=60, store_id=None):
         WHERE p.article_number = %s AND s.sale_date >= %s{" AND (s.store_id = %s OR s.store_id IS NULL)" if store_id else ""}
         ORDER BY s.sale_date DESC
         LIMIT 10
-    """, (article_number, now().replace(hour=0, minute=0, second=0) - timedelta(days=days), *((store_id,) if store_id else ())))
+    """, (article_number, now().replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=days)
+          if days else datetime(1970, 1, 1), *((store_id,) if store_id else ())))
     return cursor.fetchall()
 
 
@@ -1047,10 +1064,14 @@ def get_sale_details_by_id(cursor, sale_id):
 
 @with_transaction
 def create_return_record(cursor, sale_id, product_article, return_price, payment_type, user_id, store_id):
-    cursor.execute("SELECT s.id, s.sold_price, s.store_id, s.mark_code_id FROM sales s WHERE s.id = %s FOR UPDATE", (sale_id,))
+    cursor.execute("SELECT s.id, s.sold_price, s.store_id, s.mark_code_id, s.sale_date FROM sales s WHERE s.id = %s FOR UPDATE",
+                   (sale_id,))
     sale = cursor.fetchone()
     if not sale:
         raise BusinessError("Продажа не найдена.")
+    expired = return_period_error(sale['sale_date'])
+    if expired:
+        raise BusinessError(expired)
     cursor.execute("SELECT id FROM returns WHERE original_sale_id = %s", (sale_id,))
     if cursor.fetchone():
         raise BusinessError("По этой продаже уже оформлен возврат.")
