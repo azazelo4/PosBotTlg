@@ -180,7 +180,7 @@
   <div class="row"><input id="ret-article" autocomplete="off" autocapitalize="characters" enterkeyhint="search" placeholder="Артикул">
     <button class="btn" id="ret-find">Найти</button><button class="btn" id="ret-scan" aria-label="Сканировать">📷</button></div>
   <p class="err" id="ret-err"></p>
-  <div class="card hidden" id="ret-list-box"><strong id="ret-head">Продажи за 60 дней</strong><div id="ret-list"></div></div>
+  <div class="card hidden" id="ret-list-box"><strong id="ret-head">Продажи</strong><div id="ret-list"></div></div>
   <div class="card hidden" id="ret-form">
     <div id="ret-what" style="font-weight:600"></div>
     <div class="muted" id="ret-sold"></div>
@@ -238,7 +238,7 @@ let product = null, payment = null, canBelowMin = false;
 let screen = 'search', tab = 'search', receiptBack = 'receipts', current = null;
 let tiNew = null, tiPay = null, tiOld = 'ours';
 let retSale = null, retPay = null, retQuery = 0, busy = false, returnDays = 60;
-const retPeriod = () => returnDays ? 'за ' + returnDays + ' дн.' : '';
+const retPeriod = () => returnDays ? ' за ' + returnDays + ' дн.' : '';
 
 function api(path, opts = {}) {
   return fetch(path, {...opts, headers: {'Content-Type': 'application/json', 'X-Telegram-Init-Data': tg.initData, ...(opts.headers || {})}})
@@ -488,7 +488,7 @@ function findReturn(article, preselect) {
   api('/api/app/sales-for-return?article=' + encodeURIComponent(article)).then(sales => {
     if (query !== retQuery) return;                     // ответ на более старый поиск
     const box = $('ret-list'); box.replaceChildren();
-    $('ret-head').textContent = sales.length && sales[0].receipt ? 'Чек №' + sales[0].receipt + ' — выберите позицию' : ('Продажи ' + retPeriod()).trim();
+    $('ret-head').textContent = sales.length && sales[0].receipt ? 'Чек №' + sales[0].receipt + ' — выберите позицию' : ('Продажи' + retPeriod());
     if (sales.length && sales[0].receipt) $('ret-article').value = '';      // в поле — не длинная ссылка из QR
     sales.forEach(s => {
       const row = document.createElement('div'); row.className = 'sale' + (s.returned ? ' off' : ' click');
@@ -501,8 +501,8 @@ function findReturn(article, preselect) {
       box.append(row);
       if (preselect && s.sale_id === preselect && !s.returned) pickReturn(s, row);
     });
-    if (!sales.length) emptyRow(box, 'Продаж этого артикула ' + retPeriod() + ' нет.');
-    if (preselect && !retSale) $('ret-err').textContent = 'Продажа №' + preselect + ' не найдена среди последних продаж ' + retPeriod() + ', уже возвращена или вне срока возврата.';
+    if (!sales.length) emptyRow(box, 'Продаж этого артикула' + retPeriod() + ' нет.');
+    if (preselect && !retSale) $('ret-err').textContent = 'Продажа №' + preselect + ' не найдена среди последних продаж' + retPeriod() + ', уже возвращена или вне срока возврата.';
     $('ret-list-box').classList.remove('hidden');
   }).catch(e => { if (query === retQuery) fail('ret-err', e); });
 }

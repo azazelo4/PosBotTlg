@@ -438,12 +438,12 @@ def _receipt_sales_for_return(token, user):
     receipt = get_receipt(token=token)
     if not receipt:
         raise HTTPException(400, "Чек по этому QR не найден.")
-    expired = return_period_error(receipt['created_at'])
-    if expired:
-        raise HTTPException(400, f"Чек №{receipt['id']}. {expired}")
     error = foreign_store_error(user, receipt['store_id'], receipt.get('store'), 'return')
     if error:
         raise HTTPException(400, error)
+    expired = return_period_error(receipt['created_at'])
+    if expired:
+        raise HTTPException(400, f"Чек №{receipt['id']}. {expired}")
     date = receipt['created_at'].strftime('%d.%m.%Y %H:%M')
     payment = receipt.get('payment_label') or receipt['payment_type']   # смешанная — способ выплаты выбирают сами
     return [{"sale_id": it['sale_id'], "date": date, "price": int(it['sold_price']), "payment": payment,

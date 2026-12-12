@@ -1000,7 +1000,7 @@ def own_store(user):
 def return_days():
     """Срок возврата из настроек, дней; 0 — без ограничения."""
     days = config.RETURN_DAYS
-    return days if isinstance(days, int) and days > 0 else 0
+    return min(days, 3650) if isinstance(days, int) and days > 0 else 0
 
 
 def return_period_error(sale_date):

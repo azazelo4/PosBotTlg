@@ -700,11 +700,11 @@ VIEWS.return = root => {
     try { list = await api("sales-for-return?article=" + encodeURIComponent(a)); }
     catch (e) { return showErr(root, e.message); }
     const open = list.filter(s => !s.returned);
-    const period = me.return_days ? `за ${Number(me.return_days)} дн.` : "";
-    if (!list.length) { $("#sales", root).innerHTML = ""; return showErr(root, `Продаж артикула ${a} ${period} не найдено.`); }
+    const period = me.return_days ? ` за ${Number(me.return_days)} дн.` : "";
+    if (!list.length) { $("#sales", root).innerHTML = ""; return showErr(root, `Продаж артикула ${a}${period} не найдено.`); }
     const byReceipt = Boolean(list[0].receipt);
     if (byReceipt) article.value = "";                    // в поле — не длинная ссылка из QR
-    const head = byReceipt ? `Чек №${Number(list[0].receipt)} — выберите позицию` : `Продажи ${period} — выберите`;
+    const head = byReceipt ? `Чек №${Number(list[0].receipt)} — выберите позицию` : `Продажи${period} — выберите`;
     $("#sales", root).innerHTML = `<h3>${head}</h3><table><tr><th>№</th><th>Дата</th><th>Товар</th><th>Оплата</th><th class="amount">Сумма</th></tr>${
       list.map(s => `<tr class="${s.returned ? "disabled" : "pick"}" data-id="${s.sale_id}"><td>${s.sale_id}</td><td class="num">${esc(s.date)}</td>
         <td>${esc(s.model || "")}${s.returned ? ' <span class="muted">— уже возвращена</span>' : ""}</td><td>${esc(s.payment)}</td>
