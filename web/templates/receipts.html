@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Чеки{% endblock %}
+{% block content %}
+<h2>Чеки продаж</h2>
+<form method="get" class="grid">
+  <label>Поиск<input name="q" value="{{ q }}" placeholder="№ чека, артикул, телефон или имя покупателя" autofocus></label>
+  <label>С<input type="date" name="start" value="{{ start.isoformat() if start else '' }}"></label>
+  <label>По<input type="date" name="end" value="{{ end.isoformat() if end else '' }}"></label>
+  {% if not fixed_store %}
+  <label>Магазин<select name="store"><option value="">Все</option>
+    {% for st in stores %}<option value="{{ st.id }}" {% if st.id == store %}selected{% endif %}>{{ st.name }}</option>{% endfor %}</select></label>
+  {% endif %}
+  <label>&nbsp;<button type="submit">Найти</button></label>
+</form>
+<p class="muted">Товарный чек — не фискальный документ: печатается по запросу покупателя (для гарантии, подарка, бухгалтерии).
+  Без поиска показаны чеки за сегодня; поиск по номеру, артикулу или телефону — за всё время, если даты не заданы.</p>
+
+<div class="table-wrap"><table>
+  <thead><tr><th>№</th><th>Дата</th><th>Изделия</th><th class="num">Сумма</th><th>Оплата</th><th>Магазин</th><th>Продавец</th><th></th></tr></thead>
+  <tbody>{% for r in rows %}
+    <tr><td>{{ r.id }}</td><td>{{ r.created_at.strftime('%d.%m.%Y %H:%M') }}</td>
+      <td>{{ r['items'] or '' }}{% if r.customer_name or r.customer_phone %}<br><small class="muted">👤 {{ r.customer_name or '' }} {{ r.customer_phone or '' }}</small>{% endif %}
+        {% if r.source == 'paloma' %}<br><small class="muted">из Паломы</small>{% endif %}</td>
+      <td class="num">{{ r.total | money }}</td><td>{{ r.payment_type }}</td><td>{{ r.store or '—' }}</td><td>{{ r.user_name or '' }}</td>
+      <td><a role="button" class="secondary outline" style="padding:.2rem .7rem;margin:0;white-space:nowrap"
+             href="/receipts/{{ r.id }}/print" target="_blank">🧾 Товарный чек</a></td></tr>
+  {% else %}<tr><td colspan="8" class="muted">Чеков не найдено.</td></tr>{% endfor %}</tbody>
+</table></div>
+{% if rows | length >= 100 %}<p class="muted">Показаны последние 100 — уточните поиск или период.</p>{% endif %}
+{% endblock %}

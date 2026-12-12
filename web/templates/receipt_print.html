@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Товарный чек №{{ receipt.id }}</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font: 12px/1.35 Arial, "DejaVu Sans", sans-serif; color: #000; background: #fff; margin: 0; }
+    .page { max-width: 190mm; margin: 0 auto; padding: 10mm 8mm; }
+    h1 { font-size: 16px; text-align: center; margin: 4mm 0 1mm; }
+    .sub { text-align: center; margin-bottom: 4mm; }
+    .org { margin-bottom: 3mm; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { border: 1px solid #000; padding: 1.2mm 1.5mm; vertical-align: top; }
+    th { background: #f0f0f0; font-weight: bold; text-align: center; }
+    td.num, th.num { text-align: right; white-space: nowrap; }
+    td.c { text-align: center; }
+    .returned td { color: #555; }
+    .returned .name { text-decoration: line-through; }
+    .total td { font-weight: bold; border: 0; }
+    .words { margin: 3mm 0; }
+    .sign { display: flex; justify-content: space-between; gap: 10mm; margin-top: 10mm; }
+    .sign div { flex: 1; }
+    .line { border-bottom: 1px solid #000; display: inline-block; min-width: 45mm; }
+    .note { color: #444; font-size: 10.5px; margin-top: 4mm; white-space: pre-line; }
+    .actions { text-align: center; margin: 6mm 0; }
+    .actions button { font-size: 14px; padding: 2mm 6mm; cursor: pointer; }
+    @media print { .actions { display: none; } .page { padding: 0; } @page { size: A4; margin: 12mm; } }
+    /* узкий чековый принтер 80 мм: печать с масштабом «по ширине» */
+    @media print and (max-width: 90mm) { .page { max-width: none; } th, td { padding: .6mm; } }
+  </style>
+</head>
+<body>
+<div class="page">
+  <div class="org">
+    <strong>{{ org or 'Продавец' }}</strong>{% if bin %}, ИИН/БИН {{ bin }}{% endif %}<br>
+    {{ receipt.store or '' }}{% if receipt.store_address %}, {{ receipt.store_address }}{% endif %}
+  </div>
+  <h1>ТОВАРНЫЙ ЧЕК № {{ receipt.id }}</h1>
+  <div class="sub">от {{ receipt.created_at.strftime('%d.%m.%Y') }} г. {{ receipt.created_at.strftime('%H:%M') }}</div>
+  {% if receipt.customer_name or receipt.customer_phone %}
+  <div style="margin-bottom:2mm">Покупатель: {{ receipt.customer_name or '' }}{% if receipt.customer_phone %} {{ receipt.customer_phone }}{% endif %}</div>
+  {% endif %}
+  <table>
+    <thead><tr><th>№</th><th>Наименование</th><th>Артикул</th><th>Металл, проба</th><th class="num">Вес, г</th>
+      <th>Размер</th><th class="num">Кол-во</th><th class="num">Цена, ₸</th><th class="num">Сумма, ₸</th></tr></thead>
+    <tbody>
+    {% for it in receipt['items'] %}
+      <tr class="{{ 'returned' if it.return_id }}">
+        <td class="c">{{ loop.index }}</td>
+        <td><span class="name">{{ it.model or it.product_type or it.article_number }}</span>{% if it.inserts %}<br><small>{{ it.inserts }}</small>{% endif %}
+          {% if it.return_id %}<br><small>возвращено{% if it.return_price %} — {{ it.return_price | money }}{% endif %}</small>{% endif %}</td>
+        <td>{{ it.article_number }}</td>
+        <td>{{ it.metal_type or '' }}{% if it.fineness %} {{ it.fineness }}{% endif %}</td>
+        <td class="num">{{ '%g' % it.weight if it.weight else '' }}</td>
+        <td class="c">{{ it.size or '' }}</td>
+        <td class="num">1</td>
+        <td class="num">{{ it.sold_price | money_plain }}</td>
+        <td class="num">{{ it.sold_price | money_plain }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <table style="margin-top:1mm">
+    <tr class="total"><td style="text-align:right">Итого:</td><td class="num" style="width:30mm">{{ receipt.total | money_plain }} ₸</td></tr>
+    {% if returned %}<tr class="total"><td style="text-align:right">Возвращено:</td><td class="num">{{ returned | money_plain }} ₸</td></tr>{% endif %}
+  </table>
+  <div class="words">Всего наименований {{ receipt['items'] | length }}, на сумму {{ receipt.total | money_plain }} ₸<br>
+    <strong>{{ words }}</strong></div>
+  <div>Оплата: {{ receipt.payment_label or receipt.payment_type }}</div>
+  {% if receipt.fiscal and receipt.fiscal.check_number %}<div>Фискальный чек № {{ receipt.fiscal.check_number }}</div>{% endif %}
+  <div class="sign">
+    <div>Продавец: <span class="line">&nbsp;</span><br><small>{{ receipt.user_name or '' }}</small></div>
+    <div>М.П.</div>
+  </div>
+  {% if footer %}<div class="note">{{ footer }}</div>{% endif %}
+  <div class="actions"><button onclick="window.print()">🖨 Печать / PDF</button></div>
+</div>
+</body>
+</html>
