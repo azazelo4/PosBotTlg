@@ -176,11 +176,11 @@
 </div>
 
 <div id="ret" class="screen hidden">
-  <label for="ret-article" style="margin-top:0">Артикул возвращаемого изделия</label>
+  <label for="ret-article" style="margin-top:0">Артикул изделия или QR с товарного чека</label>
   <div class="row"><input id="ret-article" autocomplete="off" autocapitalize="characters" enterkeyhint="search" placeholder="Артикул">
     <button class="btn" id="ret-find">Найти</button><button class="btn" id="ret-scan" aria-label="Сканировать">📷</button></div>
   <p class="err" id="ret-err"></p>
-  <div class="card hidden" id="ret-list-box"><strong>Продажи за 60 дней</strong><div id="ret-list"></div></div>
+  <div class="card hidden" id="ret-list-box"><strong id="ret-head">Продажи за 60 дней</strong><div id="ret-list"></div></div>
   <div class="card hidden" id="ret-form">
     <div id="ret-what" style="font-weight:600"></div>
     <div class="muted" id="ret-sold"></div>
@@ -486,6 +486,8 @@ function findReturn(article, preselect) {
   api('/api/app/sales-for-return?article=' + encodeURIComponent(article)).then(sales => {
     if (query !== retQuery) return;                     // ответ на более старый поиск
     const box = $('ret-list'); box.replaceChildren();
+    $('ret-head').textContent = sales.length && sales[0].receipt ? 'Чек №' + sales[0].receipt + ' — выберите позицию' : 'Продажи за 60 дней';
+    if (sales.length && sales[0].receipt) $('ret-article').value = '';      // в поле — не длинная ссылка из QR
     sales.forEach(s => {
       const row = document.createElement('div'); row.className = 'sale' + (s.returned ? ' off' : ' click');
       const left = document.createElement('span'); left.textContent = 'Продажа №' + s.sale_id + ' · ' + (s.model || s.article);

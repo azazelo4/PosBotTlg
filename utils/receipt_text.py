@@ -1,4 +1,5 @@
 """Электронный чек: текст для Telegram и WhatsApp, ссылки на страницу чека и бота."""
+import re
 from urllib.parse import quote
 
 from core import config
@@ -22,6 +23,21 @@ def public_url(receipt):
     if config.WEB_URL and str(config.WEB_URL).startswith("https://") and receipt.get('public_token'):
         return f"{config.WEB_URL}/r/{receipt['public_token']}"
     return None
+
+
+_RECEIPT_CODE = re.compile(r"(?:/r/|[?&]start=r_|^R-)([0-9a-f]{32})(?![0-9a-zA-Z])")
+
+
+def qr_text(receipt, bot_username):
+    """Что зашито в QR товарного чека: ссылка на страницу чека или на бота (клиент получает электронный чек), иначе
+    код «R-…». Отсканированный на кассе ПК или в Mini App (вкладка «Возврат») — открывает позиции чека для возврата."""
+    return public_url(receipt) or bot_link(bot_username, receipt) or f"R-{receipt['public_token']}"
+
+
+def token_from_code(text):
+    """Токен чека из отсканированного QR товарного чека или None."""
+    match = _RECEIPT_CODE.search((text or "").strip())
+    return match.group(1) if match else None
 
 
 def bot_link(bot_username, receipt):

@@ -413,6 +413,9 @@ def sales_for_return(article: str, user=Depends(kassa_user)):
 
 def find_sales_for_return(article, user):
     """Продажи артикула за 60 дней для возврата (кассы ПК и Mini App): сотрудник магазина — только своего."""
+    token = receipt_text.token_from_code(article)
+    if token:
+        return _receipt_sales_for_return(token, user)
     store_id = own_store(user)
     sales = get_sales_for_return(article.strip(), store_id=store_id)
     if sales is None:
@@ -424,6 +427,21 @@ def find_sales_for_return(article, user):
     return [{"sale_id": s['sale_id'], "date": s['sale_date'].strftime('%d.%m.%Y %H:%M'), "price": int(s['sold_price']),
              "payment": s['sale_payment_type'], "model": s['product_model'], "article": s['article_number'],
              "returned": bool(s['return_id'])} for s in sales]
+
+
+def _receipt_sales_for_return(token, user):
+    """Отсканировали QR товарного чека: все позиции этого чека (без ограничения 60 дней — чек у клиента на руках)."""
+    receipt = get_receipt(token=token)
+    if not receipt:
+        raise HTTPException(400, "Чек по этому QR не найден.")
+    error = foreign_store_error(user, receipt['store_id'], receipt.get('store'), 'return')
+    if error:
+        raise HTTPException(400, error)
+    date = receipt['created_at'].strftime('%d.%m.%Y %H:%M')
+    payment = receipt['payment_type'] if receipt['payment_type'] in PAYMENT_TYPES else None
+    return [{"sale_id": it['sale_id'], "date": date, "price": int(it['sold_price']), "payment": payment,
+             "model": it.get('model') or it['article_number'], "article": it['article_number'],
+             "returned": bool(it['return_id']), "receipt": receipt['id']} for it in receipt['items']]
 
 
 @router.post("/return")

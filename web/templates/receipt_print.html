@@ -8,6 +8,34 @@
   <style>
     * { box-sizing: border-box; }
     body { font: 12px/1.35 Arial, "DejaVu Sans", sans-serif; color: #000; background: #fff; margin: 0; }
+    .actions { text-align: center; margin: 6mm 0; font-size: 13px; }
+    .actions button { font-size: 14px; padding: 2mm 6mm; cursor: pointer; }
+    .actions a { margin: 0 1.5mm; color: #06c; }
+    .actions a.on { color: #000; font-weight: bold; text-decoration: none; }
+    svg { display: block; }
+{% if width %}
+    /* чековая лента {{ width }} мм: печатная область ≈ ширина − 8 мм (поля принтера) */
+    @page { size: {{ width }}mm auto; margin: 0; }
+    body { background: #eee; }
+    .tape { width: {{ width }}mm; margin: 4mm auto; padding: 3mm 4mm 6mm; background: #fff;
+            font-size: {{ 11 if width >= 70 else 9.5 }}px; line-height: 1.3; }
+    .c { text-align: center; }
+    .r { text-align: right; }
+    .b { font-weight: bold; }
+    h1 { font-size: 1.25em; text-align: center; margin: 2mm 0 0; }
+    .hr { border-top: 1px dashed #000; margin: 2mm 0; }
+    .item { margin-bottom: 1.6mm; }
+    .item .meta { font-size: .9em; }
+    .item.ret .name { text-decoration: line-through; }
+    .row { display: flex; justify-content: space-between; gap: 2mm; }
+    .row span:last-child { white-space: nowrap; }
+    .total { font-size: 1.35em; font-weight: bold; }
+    .qr { width: {{ 36 if width >= 70 else 30 }}mm; margin: 2mm auto 1mm; }
+    .qr svg { width: 100%; height: auto; }
+    .sign { margin-top: 5mm; }
+    .note { margin-top: 2mm; white-space: pre-line; font-size: .9em; }
+    @media print { body { background: #fff; } .tape { margin: 0; width: auto; } .actions { display: none; } }
+{% else %}
     .page { max-width: 190mm; margin: 0 auto; padding: 10mm 8mm; }
     h1 { font-size: 16px; text-align: center; margin: 4mm 0 1mm; }
     .sub { text-align: center; margin-bottom: 4mm; }
@@ -21,18 +49,57 @@
     .returned .name { text-decoration: line-through; }
     .total td { font-weight: bold; border: 0; }
     .words { margin: 3mm 0; }
-    .sign { display: flex; justify-content: space-between; gap: 10mm; margin-top: 10mm; }
+    .sign { display: flex; justify-content: space-between; align-items: flex-end; gap: 10mm; margin-top: 10mm; }
     .sign div { flex: 1; }
+    .sign .qr-a4 { flex: 0 0 30mm; text-align: center; font-size: 9px; }
+    .qr-a4 svg { width: 30mm; height: 30mm; }
     .line { border-bottom: 1px solid #000; display: inline-block; min-width: 45mm; }
     .note { color: #444; font-size: 10.5px; margin-top: 4mm; white-space: pre-line; }
-    .actions { text-align: center; margin: 6mm 0; }
-    .actions button { font-size: 14px; padding: 2mm 6mm; cursor: pointer; }
     @media print { .actions { display: none; } .page { padding: 0; } @page { size: A4; margin: 12mm; } }
-    /* узкий чековый принтер 80 мм: печать с масштабом «по ширине» */
-    @media print and (max-width: 90mm) { .page { max-width: none; } th, td { padding: .6mm; } }
+{% endif %}
   </style>
 </head>
 <body>
+{% macro actions() %}
+  <div class="actions">
+    <button onclick="window.print()">🖨 Печать / PDF</button><br><br>
+    Формат: {% for key, mm, label in [('80', 80, '80 мм'), ('58', 58, '58 мм'), ('a4', 0, 'A4')] %}<a href="?w={{ key }}" class="{{ 'on' if width == mm }}">{{ label }}</a>{% endfor %}
+  </div>
+{% endmacro %}
+{% if width %}
+<div class="tape">
+  <div class="c b">{{ org or 'Продавец' }}</div>
+  {% if bin %}<div class="c">ИИН/БИН {{ bin }}</div>{% endif %}
+  {% if receipt.store %}<div class="c">{{ receipt.store }}{% if receipt.store_address %}, {{ receipt.store_address }}{% endif %}</div>{% endif %}
+  <h1>ТОВАРНЫЙ ЧЕК № {{ receipt.id }}</h1>
+  <div class="c">{{ receipt.created_at.strftime('%d.%m.%Y %H:%M') }}</div>
+  {% if not public and (receipt.customer_name or receipt.customer_phone) %}
+  <div class="c">Покупатель: {{ receipt.customer_name or '' }}{% if receipt.customer_phone %} {{ receipt.customer_phone }}{% endif %}</div>
+  {% endif %}
+  <div class="hr"></div>
+  {% for it in receipt['items'] %}
+  <div class="item{{ ' ret' if it.return_id }}">
+    <div class="name">{{ loop.index }}. {{ it.model or it.product_type or it.article_number }}</div>
+    <div class="meta">арт. {{ it.article_number }}{% if it.metal_type %} · {{ it.metal_type }}{% if it.fineness %} {{ it.fineness }}{% endif %}{% endif %}{% if it.weight %} · {{ '%g' % it.weight }} г{% endif %}{% if it.size %} · р. {{ it.size }}{% endif %}{% if it.inserts %} · {{ it.inserts }}{% endif %}</div>
+    <div class="row"><span>1 × {{ it.sold_price | money_plain }}</span><span>{{ it.sold_price | money_plain }} ₸</span></div>
+    {% if it.return_id %}<div class="meta">возвращено{% if it.return_price is not none %} — {{ it.return_price | money_plain }} ₸{% endif %}</div>{% endif %}
+  </div>
+  {% endfor %}
+  <div class="hr"></div>
+  <div class="row total"><span>ИТОГО</span><span>{{ receipt.total | money_plain }} ₸</span></div>
+  {% if returned %}<div class="row"><span>Возвращено</span><span>{{ returned | money_plain }} ₸</span></div>{% endif %}
+  <div>{{ words }}</div>
+  <div class="row"><span>Оплата</span><span>{{ receipt.payment_label or receipt.payment_type }}</span></div>
+  {% if receipt.fiscal and receipt.fiscal.check_number %}<div class="row"><span>Фискальный чек</span><span>№ {{ receipt.fiscal.check_number }}</span></div>{% endif %}
+  <div class="sign">Продавец ____________ {{ receipt.user_name or '' }}</div>
+  <div class="sign" style="margin-top:3mm">М.П.</div>
+  <div class="hr"></div>
+  <div class="qr">{{ qr | safe }}</div>
+  <div class="c">Электронный чек и быстрый возврат</div>
+  {% if footer %}<div class="note c">{{ footer }}</div>{% endif %}
+</div>
+{{ actions() }}
+{% else %}
 <div class="page">
   <div class="org">
     <strong>{{ org or 'Продавец' }}</strong>{% if bin %}, ИИН/БИН {{ bin }}{% endif %}<br>
@@ -74,9 +141,11 @@
   <div class="sign">
     <div>Продавец: <span class="line">&nbsp;</span><br><small>{{ receipt.user_name or '' }}</small></div>
     <div>М.П.</div>
+    <div class="qr-a4">{{ qr | safe }}<small>QR — электронный чек и быстрый возврат</small></div>
   </div>
   {% if footer %}<div class="note">{{ footer }}</div>{% endif %}
-  <div class="actions"><button onclick="window.print()">🖨 Печать / PDF</button></div>
+  {{ actions() }}
 </div>
+{% endif %}
 </body>
 </html>

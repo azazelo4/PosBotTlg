@@ -679,13 +679,20 @@ def receipt_visible(receipt, user, kassa_store=None):
     return True
 
 
+RECEIPT_WIDTHS = {"80": 80, "58": 58, "a4": 0}
+
+
 def _render_receipt_print(request, receipt, user, public=False):
-    """public — по ссылке электронного чека: без имени и телефона покупателя (как на странице /r/{token})."""
+    """public — по ссылке электронного чека: без имени и телефона покупателя (как на странице /r/{token}).
+    Ширина — из настроек (80/58 мм — чековый принтер, 0 — A4), ?w=80|58|a4 — для одной печати."""
+    width = RECEIPT_WIDTHS.get(request.query_params.get("w", ""), config.RECEIPT_WIDTH_MM)
+    width = int(width) if width and 40 <= width <= 120 else 0
     returned = sum((it['return_price'] if it['return_price'] is not None else it['sold_price'])
                    for it in receipt['items'] if it['return_id'])
     return templates.TemplateResponse(request, "receipt_print.html", {
         "receipt": receipt, "returned": returned, "words": amount_words(receipt['total']), "user": user, "public": public,
-        "org": config.ORG_NAME, "bin": config.ORG_BIN, "footer": config.RECEIPT_FOOTER},
+        "org": config.ORG_NAME, "bin": config.ORG_BIN, "footer": config.RECEIPT_FOOTER, "width": width,
+        "qr": kassa.qr_svg(receipt_text.qr_text(receipt, kassa.bot_username()))},
         headers={"X-Robots-Tag": "noindex", "Cache-Control": "no-store"})
 
 

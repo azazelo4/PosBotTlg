@@ -701,7 +701,8 @@ VIEWS.return = root => {
     catch (e) { return showErr(root, e.message); }
     const open = list.filter(s => !s.returned);
     if (!list.length) { $("#sales", root).innerHTML = ""; return showErr(root, `Продаж артикула ${a} за 60 дней не найдено.`); }
-    $("#sales", root).innerHTML = `<h3>Продажи за 60 дней — выберите</h3><table><tr><th>№</th><th>Дата</th><th>Товар</th><th>Оплата</th><th class="amount">Сумма</th></tr>${
+    const head = list[0].receipt ? `Чек №${Number(list[0].receipt)} — выберите позицию` : "Продажи за 60 дней — выберите";
+    $("#sales", root).innerHTML = `<h3>${head}</h3><table><tr><th>№</th><th>Дата</th><th>Товар</th><th>Оплата</th><th class="amount">Сумма</th></tr>${
       list.map(s => `<tr class="${s.returned ? "disabled" : "pick"}" data-id="${s.sale_id}"><td>${s.sale_id}</td><td class="num">${esc(s.date)}</td>
         <td>${esc(s.model || "")}${s.returned ? ' <span class="muted">— уже возвращена</span>' : ""}</td><td>${esc(s.payment)}</td>
         <td class="amount num">${fmt(s.price)}</td></tr>`).join("")}</table>`;
