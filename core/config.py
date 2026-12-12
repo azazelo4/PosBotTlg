@@ -113,6 +113,12 @@ SETTINGS = (
     Setting("RECEIPT_FOOTER", "Текст внизу электронного чека", "org",
             placeholder="Гарантия на изделия — 12 месяцев. Обмен и возврат — 14 дней с чеком.",
             help="Гарантия, условия обмена и возврата, контакты. Показывается клиенту в Telegram и на странице чека."),
+    Setting("RECEIPT_WIDTH_MM", "Ширина товарного чека, мм", "org", kind="int", default=80,
+            help="80 — чековый принтер 80 мм, 58 — узкий принтер 58 мм, 0 — лист A4. На странице чека можно "
+                 "переключить для одной печати."),
+    Setting("RETURN_DAYS", "Срок возврата, дней", "org", kind="int", default=60,
+            help="Сколько дней после продажи можно оформить возврат — по артикулу и по QR с чека, в боте, на кассе ПК "
+                 "и в Mini App. 0 — без ограничения."),
     Setting("WEB_URL", "Адрес веб-админки", "web", kind="url",
             help="https://ваш-домен — домен должен указывать на IP сервера (A-запись). "
                  "ПК в магазине без белого IP: http://адрес-ПК-в-сети:8000 (касса и админка — только в сети магазина, "
@@ -271,6 +277,7 @@ def source(key):
 
 
 # Начальные значения (до чтения БД): окружение и значения по умолчанию.
+RECEIPT_WIDTH_MM = RETURN_DAYS = None
 TOKEN = ORG_NAME = ORG_BIN = RECEIPT_FOOTER = WEB_URL = TIMEZONE = DAILY_REPORT_TIME = REPORT_CHAT_ID = None
 LOW_STOCK_TIME = LOW_STOCK_THRESHOLD = LABEL_WIDTH_MM = LABEL_HEIGHT_MM = LABEL_TITLE = LABEL_BARCODE = None
 IMPORT_MIN_PRICE_PERCENT = FISCAL_ENABLED = WEBKASSA_URL = WEBKASSA_LOGIN = WEBKASSA_PASSWORD = None

@@ -38,7 +38,7 @@ from core import logsafe
 from core import settings_store
 from handlers.buttons import PAYMENT_TYPES, ROLE_TITLES
 from utils import receipt_text
-from core.database import (search_receipts, record_receipt, create_trade_in_record, own_store, min_price_blocked, min_price_message, set_min_price_lock, get_receipt, get_job_run, marking_required, ensure_admin, get_connection, get_stores, get_store_counts, create_store, update_store, set_user_store, init_pool, get_user_by_id, get_user_by_chat_id, search_products, get_product_by_id,
+from core.database import (return_days, search_receipts, record_receipt, create_trade_in_record, own_store, min_price_blocked, min_price_message, set_min_price_lock, get_receipt, get_job_run, marking_required, ensure_admin, get_connection, get_stores, get_store_counts, create_store, update_store, set_user_store, init_pool, get_user_by_id, get_user_by_chat_id, search_products, get_product_by_id,
                       get_product_by_article, get_products_by_articles, get_products_for_labels, add_product_to_db,
                       update_product, get_stock_report_data, get_low_stock_products, get_period_operations,
                       get_all_users, add_user_to_db, change_user_role_function,
@@ -679,13 +679,20 @@ def receipt_visible(receipt, user, kassa_store=None):
     return True
 
 
+RECEIPT_WIDTHS = {"80": 80, "58": 58, "a4": 0}
+
+
 def _render_receipt_print(request, receipt, user, public=False):
-    """public — по ссылке электронного чека: без имени и телефона покупателя (как на странице /r/{token})."""
+    """public — по ссылке электронного чека: без имени и телефона покупателя (как на странице /r/{token}).
+    Ширина — из настроек (80/58 мм — чековый принтер, 0 — A4), ?w=80|58|a4 — для одной печати."""
+    width = RECEIPT_WIDTHS.get(request.query_params.get("w", ""), config.RECEIPT_WIDTH_MM)
+    width = int(width) if width and 40 <= width <= 120 else 0
     returned = sum((it['return_price'] if it['return_price'] is not None else it['sold_price'])
                    for it in receipt['items'] if it['return_id'])
     return templates.TemplateResponse(request, "receipt_print.html", {
         "receipt": receipt, "returned": returned, "words": amount_words(receipt['total']), "user": user, "public": public,
-        "org": config.ORG_NAME, "bin": config.ORG_BIN, "footer": config.RECEIPT_FOOTER},
+        "org": config.ORG_NAME, "bin": config.ORG_BIN, "footer": config.RECEIPT_FOOTER, "width": width,
+        "qr": kassa.qr_svg(receipt_text.qr_text(receipt, kassa.bot_username))},
         headers={"X-Robots-Tag": "noindex", "Cache-Control": "no-store"})
 
 
@@ -1576,7 +1583,7 @@ def mini_app(request: Request):
 @app.get("/api/app/me")
 def api_me(user=Depends(app_user)):
     receipts = search_receipts(None, *day_bounds(today(), today()), user_id=user['id'], limit=1000) or []
-    return {"name": user['name'], "role": user['role'],
+    return {"name": user['name'], "role": user['role'], "return_days": return_days(),
             "inventory": [r['store'] for r in inventory.joinable(user)],
             "today": [_receipt_row(r) for r in receipts]}
 

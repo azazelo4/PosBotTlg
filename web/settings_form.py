@@ -67,6 +67,12 @@ def collect(form, keys):
             changes[key] = config.parse_value(s, raw)
         except config.SettingError as e:
             errors.append(str(e))
+    days = changes.get("RETURN_DAYS")
+    if days is not None and not 0 <= days <= 3650:
+        errors.append("Срок возврата — от 0 (без ограничения) до 3650 дней.")
+    width = changes.get("RECEIPT_WIDTH_MM")
+    if width is not None and width is not config.OFF and width != 0 and not 40 <= width <= 120:
+        errors.append("Ширина товарного чека — 0 (лист A4) или от 40 до 120 мм.")
     if changes.get("LABEL_WIDTH_MM") and changes["LABEL_WIDTH_MM"] > 120 or \
             changes.get("LABEL_HEIGHT_MM") and changes["LABEL_HEIGHT_MM"] > 120:
         errors.append("Размер ценника — не больше 120 мм.")

@@ -4,7 +4,8 @@ import logging
 from telebot import types
 
 from handlers.buttons import create_cancel_markup, create_confirmation_markup, create_payment_type_markup, PAYMENT_TYPES, BTN_CONFIRM
-from core.database import get_sales_for_return, get_sale_details_by_id, create_return_record, foreign_store_error, own_store
+from core.database import (get_sales_for_return, get_sale_details_by_id, create_return_record, foreign_store_error,
+                           own_store, return_days)
 from handlers.common import CASH_ROLES, in_state, is_button, user_ids, cash_menu, register_simple_cancel, ask_money, read_money
 from core.state import bot, user_data, user_state, get_op, start_op, end_op, cancel_current_operation
 from utils.common import money, h
@@ -38,7 +39,8 @@ def on_article(message):
             return
     available = [s for s in sales if not s['return_id']]
     if not available:
-        note = " Все продажи этого артикула за 60 дней уже возвращены." if sales else ""
+        days = return_days()
+        note = f" Все продажи этого артикула{f' за {days} дн.' if days else ''} уже возвращены." if sales else ""
         bot.send_message(chat_id, f"Продаж артикула <code>{h(article)}</code> для возврата не найдено.{note}\n"
                                   "Введите другой артикул или нажмите «Отмена».",
                          parse_mode='HTML', reply_markup=create_cancel_markup())

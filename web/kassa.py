@@ -21,7 +21,7 @@ from fastapi.responses import StreamingResponse
 
 from core import config
 from handlers.buttons import PAYMENT_TYPES, ROLE_TITLES
-from core.database import (PRICE_OVERRIDE_ROLES, min_price_blocked, min_price_message, get_user_by_id, get_stores, get_product_by_article, record_receipt, MAX_RECEIPT_ITEMS, get_receipt,
+from core.database import (return_days, return_period_error, PRICE_OVERRIDE_ROLES, min_price_blocked, min_price_message, get_user_by_id, get_stores, get_product_by_article, record_receipt, MAX_RECEIPT_ITEMS, get_receipt,
                       find_by_mark_code, marking_required, SELLABLE_CODE, CODE_STATUS_TITLES, get_sales_for_return,
                       get_sale_details_by_id, create_return_record, create_buyback_record, create_trade_in_record,
                       create_cash_withdrawal_record, get_period_operations, create_kassa_login, consume_kassa_login, foreign_store_error, own_store)
@@ -56,13 +56,17 @@ def _bot_username(token):
     return apihelper.get_me(token).get('username')
 
 
+_bot_username_failed = [0.0]          # когда getMe не удался: 5 минут не спрашиваем (касса без интернета не ждёт таймаут)
+
+
 def bot_username():
     """@username бота без @ (getMe к Telegram, кэш по токену) или None."""
-    if not config.TOKEN:
+    if not config.TOKEN or time.monotonic() - _bot_username_failed[0] < 300 and _bot_username_failed[0]:
         return None
     try:
         return _bot_username(config.TOKEN)
     except Exception as e:
+        _bot_username_failed[0] = time.monotonic()
         logger.warning("Не удалось узнать имя бота: %s", describe(e))
         return None
 
@@ -229,7 +233,7 @@ def me(request: Request, user=Depends(kassa_user)):
         "role": ROLE_TITLES.get(user['role'], user['role']),
         "fixed_store": bool(user.get('store_id')), "store_id": kassa_store_id(request, user),
         "stores": [{"id": s['id'], "name": s['name']} for s in stores],
-        "payment_types": list(PAYMENT_TYPES), "metal_types": list(METAL_TYPES),
+        "payment_types": list(PAYMENT_TYPES), "metal_types": list(METAL_TYPES), "return_days": return_days(),
         "org": config.ORG_NAME or "",
         "inventory": [r['store'] for r in inventory.joinable(user, kassa_store_id(request, user))],
         "can_below_min": user['role'] in PRICE_OVERRIDE_ROLES,
@@ -412,7 +416,10 @@ def sales_for_return(article: str, user=Depends(kassa_user)):
 
 
 def find_sales_for_return(article, user):
-    """Продажи артикула за 60 дней для возврата (кассы ПК и Mini App): сотрудник магазина — только своего."""
+    """Продажи артикула за срок возврата (кассы ПК и Mini App): сотрудник магазина — только своего."""
+    token = receipt_text.token_from_code(article)
+    if token:
+        return _receipt_sales_for_return(token, user)
     store_id = own_store(user)
     sales = get_sales_for_return(article.strip(), store_id=store_id)
     if sales is None:
@@ -424,6 +431,24 @@ def find_sales_for_return(article, user):
     return [{"sale_id": s['sale_id'], "date": s['sale_date'].strftime('%d.%m.%Y %H:%M'), "price": int(s['sold_price']),
              "payment": s['sale_payment_type'], "model": s['product_model'], "article": s['article_number'],
              "returned": bool(s['return_id'])} for s in sales]
+
+
+def _receipt_sales_for_return(token, user):
+    """Отсканировали QR товарного чека: все позиции этого чека, если не истёк срок возврата."""
+    receipt = get_receipt(token=token)
+    if not receipt:
+        raise HTTPException(400, "Чек по этому QR не найден.")
+    error = foreign_store_error(user, receipt['store_id'], receipt.get('store'), 'return')
+    if error:
+        raise HTTPException(400, error)
+    expired = return_period_error(receipt['created_at'])
+    if expired:
+        raise HTTPException(400, f"Чек №{receipt['id']}. {expired}")
+    date = receipt['created_at'].strftime('%d.%m.%Y %H:%M')
+    payment = receipt.get('payment_label') or receipt['payment_type']   # смешанная — способ выплаты выбирают сами
+    return [{"sale_id": it['sale_id'], "date": date, "price": int(it['sold_price']), "payment": payment,
+             "model": it.get('model') or it['article_number'], "article": it['article_number'],
+             "returned": bool(it['return_id']), "receipt": receipt['id']} for it in receipt['items']]
 
 
 @router.post("/return")
