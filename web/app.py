@@ -1575,7 +1575,7 @@ def mini_app(request: Request):
 
 @app.get("/api/app/me")
 def api_me(user=Depends(app_user)):
-    receipts = search_receipts(None, *day_bounds(today(), today()), user_id=user['id'], limit=200) or []
+    receipts = search_receipts(None, *day_bounds(today(), today()), user_id=user['id'], limit=5000) or []
     return {"name": user['name'], "role": user['role'],
             "inventory": [r['store'] for r in inventory.joinable(user)],
             "today": [_receipt_row(r) for r in receipts]}
@@ -1625,9 +1625,23 @@ async def api_sale(request: Request, user=Depends(app_user)):
     if not ok:
         raise HTTPException(400, result)
     logger.info("Mini App: чек #%s, %s за %s (%s)", result['receipt_id'], product['article_number'], price, user['id'])
+    try:
+        delivery = kassa.receipt_delivery(result['receipt_id'])
+    except Exception:                  # продажа уже записана — сбой отправки чека не должен выглядеть как отказ
+        logger.exception("Mini App: не удалось подготовить отправку чека #%s", result['receipt_id'])
+        delivery = None
     return {"sale_id": result['sale_ids'][0], "receipt_id": result['receipt_id'], "price": int(price),
-            "payment": result['payment'], "model": product['model'],
-            "receipt": kassa.receipt_delivery(result['receipt_id'])}
+            "payment": result['payment'], "model": product['model'], "receipt": delivery}
+
+
+@app.get("/api/app/sales-for-return")
+def api_sales_for_return(article: str, user=Depends(app_user)):
+    return kassa.find_sales_for_return(article, user)
+
+
+@app.post("/api/app/return")
+async def api_return(request: Request, user=Depends(app_user)):
+    return kassa.make_return(await request.json(), user, user.get('store_id'), "Mini App")
 
 
 @app.post("/api/app/tradein")
@@ -1635,6 +1649,7 @@ async def api_tradein(request: Request, user=Depends(app_user)):
     """Trade-In из Mini App: клиент сдаёт изделие (наше по артикулу или стороннее) в зачёт нового."""
     body = await request.json()
     item = kassa._item(body.get("item"))
+    kassa.old_item_store_check(user, item)
     old_value = kassa._money(body.get("old_value"), "оценку сдаваемого изделия")
     p = kassa._for_sale(body.get("new_article"))
     if p['article_number'] == item['article']:
@@ -1690,7 +1705,7 @@ def api_receipt(receipt_id: int, user=Depends(app_user)):
             "customer": " ".join(x for x in (receipt.get('customer_name'), receipt.get('customer_phone')) if x),
             "customer_phone": receipt.get('customer_phone') or "",
             "fiscal": (receipt.get('fiscal') or {}).get('ticket_url'),
-            "items": [{"model": it.get('model') or it['article_number'], "article": it['article_number'],
+            "items": [{"sale_id": it['sale_id'], "model": it.get('model') or it['article_number'], "article": it['article_number'],
                        "details": receipt_text.item_details(it), "price": int(it['sold_price']),
                        "returned": bool(it.get('return_id'))} for it in receipt['items']],
             "delivery": kassa.receipt_delivery(receipt['id'])}

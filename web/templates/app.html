@@ -31,7 +31,7 @@
     .pay { border: 1px solid var(--hint); background: transparent; color: var(--text); border-radius: 10px; padding: 10px 4px; }
     .pay.on { border-color: var(--btn); background: var(--btn); color: var(--btn-text); }
     .err { color: var(--danger); margin: 8px 0 0; min-height: 1em; }
-    .hidden { display: none; }
+    .hidden { display: none !important; }
     .sale { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--bg); font-size: 14px; }
     .sale span:first-child { flex: 1; min-width: 0; }
     .sale span:last-child { white-space: nowrap; text-align: right; }
@@ -47,9 +47,12 @@
     #scanner .bar { padding: 14px 16px calc(14px + env(safe-area-inset-bottom)); background: #000; color: #fff; text-align: center; }
     #scanner .bar p { margin: 0 0 10px; font-size: 15px; }
     #scanner .btn.secondary { color: #fff; }
-    .tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 14px; background: var(--card);
+    .tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 14px; background: var(--card);
             border-radius: 12px; padding: 4px; }
-    .tab { border: 0; background: transparent; color: var(--text); border-radius: 9px; padding: 9px 4px; font-size: 15px; }
+    .tab { border: 0; background: transparent; color: var(--text); border-radius: 9px; padding: 9px 2px; font-size: 14px; }
+    .sale.off { opacity: .5; }
+    .sale.on { outline: 2px solid var(--btn); border-radius: 8px; }
+    .mini { border: 0; background: transparent; color: var(--link); padding: 4px 0; font: inherit; font-size: 14px; cursor: pointer; }
     .tab.on { background: var(--btn); color: var(--btn-text); font-weight: 600; }
     .sale.click { cursor: pointer; }
     .mixed { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: center; margin-top: 10px; }
@@ -72,6 +75,7 @@
 <div class="tabs" id="tabs">
   <button class="tab on" data-tab="search">Продажа</button>
   <button class="tab" data-tab="tradein">Trade-In</button>
+  <button class="tab" data-tab="ret">Возврат</button>
   <button class="tab" data-tab="receipts">Чеки</button>
 </div>
 
@@ -171,6 +175,24 @@
   <p class="err" id="ti-err"></p>
 </div>
 
+<div id="ret" class="screen hidden">
+  <label for="ret-article" style="margin-top:0">Артикул возвращаемого изделия</label>
+  <div class="row"><input id="ret-article" autocomplete="off" autocapitalize="characters" enterkeyhint="search" placeholder="Артикул">
+    <button class="btn" id="ret-find">Найти</button><button class="btn" id="ret-scan" aria-label="Сканировать">📷</button></div>
+  <p class="err" id="ret-err"></p>
+  <div class="card hidden" id="ret-list-box"><strong>Продажи за 60 дней</strong><div id="ret-list"></div></div>
+  <div class="card hidden" id="ret-form">
+    <div id="ret-what" style="font-weight:600"></div>
+    <div class="muted" id="ret-sold"></div>
+    <label for="ret-price">Сумма возврата, ₸</label>
+    <input id="ret-price" inputmode="numeric">
+    <label>Способ выплаты</label>
+    <div class="pays">
+      {% for p in payment_types %}<button class="pay" data-retpay="{{ p }}">{{ p }}</button>{% endfor %}
+    </div>
+  </div>
+</div>
+
 <div id="receipts" class="screen hidden">
   <div class="row">
     <input id="rc-q" placeholder="№ чека, артикул, телефон" enterkeyhint="search">
@@ -215,6 +237,7 @@ const num = v => parseInt(String(v || '').replace(/\D/g, ''), 10) || 0;
 let product = null, payment = null, canBelowMin = false;
 let screen = 'search', tab = 'search', receiptBack = 'receipts', current = null;
 let tiNew = null, tiPay = null, tiOld = 'ours';
+let retSale = null, retPay = null;
 
 function api(path, opts = {}) {
   return fetch(path, {...opts, headers: {'Content-Type': 'application/json', 'X-Telegram-Init-Data': tg.initData, ...(opts.headers || {})}})
@@ -262,6 +285,11 @@ function updateMain() {
     const diff = tiDiff();
     if (!tiNew || !num($('old-value').value) || !num($('new-price').value) || (diff !== 0 && !tiPay)) { tg.MainButton.hide(); return; }
     tg.MainButton.setText('Оформить Trade-In' + (diff > 0 ? ' · доплата ' + fmt(diff) : diff < 0 ? ' · выплата ' + fmt(-diff) : ''));
+    tg.MainButton.show();
+  } else if (screen === 'ret') {
+    const price = num($('ret-price').value);
+    if (!retSale || !retPay || !price) { tg.MainButton.hide(); return; }
+    tg.MainButton.setText('Оформить возврат · ' + fmt(price) + ' · ' + retPay);
     tg.MainButton.show();
   } else tg.MainButton.hide();
 }
@@ -387,7 +415,13 @@ function openReceipt(id, prefix = '', soldText = '') {
       head.append(name, price);
       const note = document.createElement('small'); note.className = 'muted';
       note.textContent = ['арт. ' + it.article, it.details, it.returned ? 'возвращено' : ''].filter(Boolean).join(' · ');
-      row.append(head, note); box.append(row);
+      row.append(head, note);
+      if (!it.returned) {
+        const back = document.createElement('button'); back.className = 'mini'; back.textContent = '↩️ Оформить возврат';
+        back.onclick = () => openReturn(it.article, it.sale_id);
+        row.append(document.createElement('br'), back);
+      }
+      box.append(row);
     });
     $('r-total').textContent = fmt(r.total);
     $('r-pay').textContent = 'Оплата: ' + r.payment;
@@ -433,6 +467,69 @@ function sendWhatsApp() {
 }
 
 function openPrint() { tg.openLink(location.origin + current.delivery.print); }
+
+// ---- возврат
+function resetRet() {
+  retSale = null; retPay = null;
+  $('ret-form').classList.add('hidden'); $('ret-list-box').classList.add('hidden');
+  $('ret-list').replaceChildren(); $('ret-err').textContent = ''; $('ret-price').value = '';
+  document.querySelectorAll('[data-retpay]').forEach(b => b.classList.remove('on'));
+}
+
+function findReturn(article, preselect) {
+  article = (article || '').trim();
+  if (!article) return;
+  resetRet(); $('ret-article').value = article;
+  api('/api/app/sales-for-return?article=' + encodeURIComponent(article)).then(sales => {
+    const box = $('ret-list');
+    sales.forEach(s => {
+      const row = document.createElement('div'); row.className = 'sale' + (s.returned ? ' off' : ' click');
+      const left = document.createElement('span'); left.textContent = 'Продажа №' + s.sale_id + ' · ' + (s.model || s.article);
+      const note = document.createElement('small'); note.textContent = s.date + (s.returned ? ' · уже возвращено' : ''); left.append(note);
+      const right = document.createElement('span'); right.textContent = fmt(s.price);
+      const pay = document.createElement('small'); pay.textContent = s.payment; right.append(pay);
+      row.append(left, right);
+      if (!s.returned) row.onclick = () => pickReturn(s, row);
+      box.append(row);
+      if (preselect && s.sale_id === preselect && !s.returned) pickReturn(s, row);
+    });
+    if (!sales.length) emptyRow(box, 'Продаж этого артикула за 60 дней нет.');
+    $('ret-list-box').classList.remove('hidden');
+  }).catch(e => fail('ret-err', e));
+}
+
+function pickReturn(s, row) {
+  retSale = s;
+  document.querySelectorAll('#ret-list .sale').forEach(x => x.classList.toggle('on', x === row));
+  $('ret-what').textContent = 'Продажа №' + s.sale_id + ': ' + (s.model || s.article);
+  $('ret-sold').textContent = s.date + ' · продано за ' + fmt(s.price) + ' · ' + s.payment;
+  $('ret-price').value = s.price;
+  retPay = null;
+  document.querySelectorAll('[data-retpay]').forEach(b => {
+    const on = b.dataset.retpay === s.payment;            // по умолчанию — тем же способом, что платили
+    b.classList.toggle('on', on); if (on) retPay = b.dataset.retpay;
+  });
+  $('ret-form').classList.remove('hidden');
+  updateMain();
+}
+
+function openReturn(article, saleId) {
+  openTab('ret');
+  findReturn(article, saleId);
+}
+
+function doReturn() {
+  const price = num($('ret-price').value);
+  if (price > retSale.price) { $('ret-err').textContent = 'Сумма возврата не может быть больше суммы продажи ' + fmt(retSale.price) + '.'; return; }
+  tg.showConfirm('Возврат по продаже №' + retSale.sale_id + ' (' + (retSale.model || retSale.article) + '): выплата ' + fmt(price) + ', ' + retPay + '?', ok => {
+    if (!ok) return;
+    tg.MainButton.showProgress();
+    api('/api/app/return', {method: 'POST', body: JSON.stringify({sale_id: retSale.sale_id, price, payment: retPay})})
+      .then(r => { tg.HapticFeedback.notificationOccurred('success'); resetRet(); $('ret-article').value = ''; updateMain(); tg.showAlert('✅ ' + r.text); })
+      .catch(e => fail('ret-err', e))
+      .finally(() => tg.MainButton.hideProgress());
+  });
+}
 
 // ---- Trade-In
 function setOld(kind) {
@@ -573,6 +670,16 @@ if (!tg || !tg.initData) {
   $('r-tg').onclick = shareTelegram;
   $('r-wa').onclick = sendWhatsApp;
   $('r-print').onclick = openPrint;
+  // возврат
+  $('ret-find').onclick = () => findReturn($('ret-article').value);
+  $('ret-article').addEventListener('keydown', e => { if (e.key === 'Enter') findReturn($('ret-article').value); });
+  $('ret-scan').onclick = () => startScan(text => findReturn(text), 'ret-err');
+  $('ret-price').addEventListener('input', updateMain);
+  document.querySelectorAll('[data-retpay]').forEach(b => b.onclick = () => {
+    retPay = b.dataset.retpay;
+    document.querySelectorAll('[data-retpay]').forEach(x => x.classList.toggle('on', x === b));
+    tg.HapticFeedback.selectionChanged(); updateMain();
+  });
   // trade-in
   document.querySelectorAll('[data-old]').forEach(b => b.onclick = () => setOld(b.dataset.old));
   $('new-find').onclick = () => findNew($('new-article').value);
@@ -589,6 +696,7 @@ if (!tg || !tg.initData) {
   tg.MainButton.onClick(() => {
     if (screen === 'product' && product && payment) sell();
     else if (screen === 'tradein' && tiNew) doTradein();
+    else if (screen === 'ret' && retSale && retPay) doReturn();
   });
   loadToday();
 }
