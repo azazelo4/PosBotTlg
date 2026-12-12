@@ -237,6 +237,7 @@
   <div class="actions">
     <a class="btn hidden" id="receipt-wa" target="_blank" rel="noopener">WhatsApp</a>
     <a class="btn" id="receipt-print" target="_blank">Печать чека</a>
+    <a class="btn" id="receipt-goods" target="_blank">🧾 Товарный чек</a>
     <button class="btn primary" id="receipt-close">Готово <kbd>Esc</kbd></button>
   </div>
 </dialog>
@@ -428,6 +429,7 @@ function showReceipt(rc) {
   wa.classList.toggle("hidden", !rc.whatsapp);
   if (rc.whatsapp) wa.href = rc.whatsapp;
   $("#receipt-print").href = rc.url;
+  $("#receipt-goods").href = `/kassa/receipt/${Number(rc.id)}`;
   $("#receipt-close").onclick = () => dlg.close();
   dlg.onclose = () => { const a = document.querySelector("#article"); if (a) a.focus(); };
   dlg.showModal();
@@ -860,7 +862,7 @@ VIEWS.shift = async root => {
     <table>${Object.entries(s.flow).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="amount num ${v < 0 ? "neg" : ""}">${fmt(v)}</td></tr>`).join("") || '<tr><td class="muted">Операций нет</td></tr>'}</table>
     <h3>Операции</h3>
     <table><tr><th>Время</th><th>Операция</th><th>Что</th><th>Оплата</th><th>Кассир</th><th class="amount">Сумма</th></tr>${
-      s.journal.map(o => `<tr><td class="num">${o.time}</td><td>${esc(o.kind)}</td><td>${esc(o.what)}</td><td>${esc(o.payment)}</td>
+      s.journal.map(o => `<tr><td class="num">${o.time}</td><td>${esc(o.kind)}</td><td>${esc(o.what)}${o.receipt ? ` <a href="/kassa/receipt/${Number(o.receipt)}" target="_blank" title="Товарный чек">🧾</a>` : ""}</td><td>${esc(o.payment)}</td>
         <td>${esc(o.user)}</td><td class="amount num ${o.amount < 0 ? "neg" : ""}">${fmt(o.amount)}</td></tr>`).join("") ||
       '<tr><td colspan="6" class="muted">Операций за сегодня нет</td></tr>'}</table>`;
 };
@@ -904,7 +906,7 @@ VIEWS.mysales = root => {
       <table>${Object.entries(s.by_payment).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="num">${v.count} шт.</td><td class="amount num">${fmt(v.total)}</td></tr>`).join("") || '<tr><td class="muted">Продаж нет</td></tr>'}</table>
       <h3>Операции</h3>
       <table><tr><th>Время</th><th>Операция</th><th>Что</th><th>Оплата</th><th class="amount">Сумма</th></tr>${
-        s.journal.map(o => `<tr><td class="num">${esc(o.time)}</td><td>${esc(o.kind)}</td><td>${esc(o.what)}</td><td>${esc(o.payment)}</td>
+        s.journal.map(o => `<tr><td class="num">${esc(o.time)}</td><td>${esc(o.kind)}</td><td>${esc(o.what)}${o.receipt ? ` <a href="/kassa/receipt/${Number(o.receipt)}" target="_blank" title="Товарный чек">🧾</a>` : ""}</td><td>${esc(o.payment)}</td>
           <td class="amount num ${o.amount < 0 ? "neg" : ""}">${fmt(o.amount)}</td></tr>`).join("") ||
         '<tr><td colspan="5" class="muted">Операций за период нет</td></tr>'}</table>
       ${s.more ? `<p class="muted">…и ещё ${s.more} — полный список в Excel.</p>` : ""}`;

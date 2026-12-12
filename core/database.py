@@ -1,4 +1,5 @@
 import logging
+import re
 import secrets
 import threading
 import time
@@ -940,6 +941,44 @@ def get_receipt(cursor, receipt_id=None, token=None):
                                or [(receipt['payment_type'], receipt['total'])])
         receipt['payment_label'] = payments_label(receipt['payments'])
     return receipt
+
+
+@with_connection
+def search_receipts(cursor, query=None, start_dt=None, end_dt=None, store_id=None, limit=100):
+    """Чеки для «Касса → Чеки»: по номеру (123 или №123), артикулу, телефону или имени покупателя, за период."""
+    where, params = [], []
+    q = (query or "").strip().lstrip("№#").strip()
+    if q:
+        digits = re.sub(r"\D", "", q)
+        conds = ["EXISTS (SELECT 1 FROM sales s JOIN products p ON p.id = s.product_id "
+                 "WHERE s.receipt_id = r.id AND (p.article_number = %s OR p.barcode = %s))",
+                 "c.name LIKE %s"]
+        params += [q, q, f"%{q}%"]
+        if q.isdigit():
+            conds.insert(0, "r.id = %s")
+            params.insert(0, int(q))
+        if len(digits) >= 6:
+            conds.append("c.phone LIKE %s")
+            params.append(f"%{digits[-10:]}")
+        where.append("(" + " OR ".join(conds) + ")")
+    if start_dt:
+        where.append("r.created_at >= %s")
+        params.append(start_dt)
+    if end_dt:
+        where.append("r.created_at < %s")
+        params.append(end_dt)
+    if store_id:
+        where.append("r.store_id = %s")
+        params.append(store_id)
+    cursor.execute(f"""SELECT r.id, r.created_at, r.total, r.items_count, r.payment_type, r.source, st.name AS store,
+                              u.name AS user_name, c.name AS customer_name, c.phone AS customer_phone,
+                              (SELECT GROUP_CONCAT(COALESCE(p.model, p.article_number) ORDER BY s.id SEPARATOR ', ')
+                               FROM sales s JOIN products p ON p.id = s.product_id WHERE s.receipt_id = r.id) AS items
+                       FROM receipts r LEFT JOIN stores st ON st.id = r.store_id LEFT JOIN users u ON u.id = r.user_id
+                       LEFT JOIN customers c ON c.id = r.customer_id
+                       {'WHERE ' + ' AND '.join(where) if where else ''}
+                       ORDER BY r.created_at DESC, r.id DESC LIMIT %s""", params + [limit])
+    return cursor.fetchall()
 
 
 def own_store(user):

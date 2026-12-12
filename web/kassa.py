@@ -503,7 +503,7 @@ def _journal(ops, with_date=False):
         if key > 0:
             what = f"чек №{key} · {what}"
         rows.append((s['sale_date'], "Продажа", what, sum(int(i['sold_price']) for i in items),
-                     s.get('payment_label') or s['payment_type'], s['user_name']))
+                     s.get('payment_label') or s['payment_type'], s['user_name'], key if key > 0 else None))
     for r in ops['returns']:
         rows.append((r['return_date'], "Возврат", f"{r['model'] or ''} · {r['product_article']} (продажа №{r['original_sale_id']})",
                      -int(r['return_price']), r['payment_type'], r['user_name']))
@@ -521,7 +521,7 @@ def _journal(ops, with_date=False):
     rows.sort(key=lambda r: r[0], reverse=True)
     fmt = '%d.%m %H:%M' if with_date else '%H:%M'
     return [{"time": r[0].strftime(fmt), "kind": r[1], "what": r[2], "amount": r[3], "payment": r[4],
-             "user": r[5] or ""} for r in rows]
+             "user": r[5] or "", "receipt": r[6] if len(r) > 6 else None} for r in rows]
 
 
 MY_SALES_MAX_DAYS = 366

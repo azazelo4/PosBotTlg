@@ -38,7 +38,7 @@ from core import logsafe
 from core import settings_store
 from handlers.buttons import PAYMENT_TYPES, ROLE_TITLES
 from utils import receipt_text
-from core.database import (own_store, min_price_blocked, min_price_message, set_min_price_lock, get_receipt, get_job_run, marking_required, ensure_admin, get_connection, get_stores, get_store_counts, create_store, update_store, set_user_store, init_pool, get_user_by_id, get_user_by_chat_id, search_products, get_product_by_id,
+from core.database import (search_receipts, own_store, min_price_blocked, min_price_message, set_min_price_lock, get_receipt, get_job_run, marking_required, ensure_admin, get_connection, get_stores, get_store_counts, create_store, update_store, set_user_store, init_pool, get_user_by_id, get_user_by_chat_id, search_products, get_product_by_id,
                       get_product_by_article, get_products_by_articles, get_products_for_labels, add_product_to_db,
                       update_product, get_stock_report_data, get_low_stock_products, get_period_operations,
                       record_sale, get_today_sales_by_user, get_all_users, add_user_to_db, change_user_role_function,
@@ -46,6 +46,7 @@ from core.database import (own_store, min_price_blocked, min_price_message, set_
 from core.schema import METAL_TYPES, PRODUCT_TYPES, ensure_schema
 from utils.catalog_import import build_plan, apply_plan, attach_photos, FIELD_TITLES
 from utils import paloma_sales
+from utils.amount_words import amount_words
 from utils.customer_import import parse_customers, birthday_text, FIELD_TITLES as CUSTOMER_FIELD_TITLES
 from utils.photo_archive import PhotoArchive, ArchiveError
 from utils import mark_codes
@@ -65,6 +66,7 @@ BASE = Path(__file__).parent
 templates = Jinja2Templates(directory=str(BASE / "templates"))
 templates.env.filters['money'] = money
 templates.env.filters['birthday'] = format_birthday
+templates.env.filters['money_plain'] = lambda v: f"{int(round(float(v or 0))):,}".replace(",", " ")
 
 
 def _num(value):
@@ -642,6 +644,57 @@ def public_receipt(request: Request, token: str):
     return templates.TemplateResponse(request, "receipt_public.html", {
         "receipt": receipt, "user": None, "org": config.ORG_NAME, "bin": config.ORG_BIN, "footer": config.RECEIPT_FOOTER,
         "details": receipt_text.item_details}, headers={"X-Robots-Tag": "noindex", "Cache-Control": "no-store"})
+
+
+# ---------------------------------------------------------------- товарный чек (не фискальный) по запросу
+
+def _receipt_print(request, receipt_id, user, kassa_store=None):
+    """Товарный чек для печати. Сотрудник, закреплённый за магазином, — только чеки своего магазина; кассир на кассе
+    ПК — чеки магазина, выбранного на кассе, или свои."""
+    receipt = get_receipt(receipt_id=receipt_id)
+    if not receipt:
+        raise HTTPException(404, "Чек не найден.")
+    own = own_store(user)
+    if own and receipt['store_id'] != own:
+        raise HTTPException(403, "Чек другого магазина.")
+    if (user.get('role') == 'cashier' and receipt['user_id'] != user['id']
+            and (not kassa_store or receipt['store_id'] != kassa_store)):
+        raise HTTPException(403, "Чек другого магазина.")
+    returned = sum((it['return_price'] if it['return_price'] is not None else it['sold_price'])
+                   for it in receipt['items'] if it['return_id'])
+    return templates.TemplateResponse(request, "receipt_print.html", {
+        "receipt": receipt, "returned": returned, "words": amount_words(receipt['total']), "user": user,
+        "org": config.ORG_NAME, "bin": config.ORG_BIN, "footer": config.RECEIPT_FOOTER},
+        headers={"X-Robots-Tag": "noindex", "Cache-Control": "no-store"})
+
+
+@app.get("/receipts", response_class=HTMLResponse)
+def receipts_page(request: Request, q: str = "", start: str = "", end: str = "", store: str = "",
+                  user=Depends(current_user)):
+    s, e = parse_date(start) if start else None, parse_date(end) if end else None
+    store_id, _ = _store_filter(store)
+    own = own_store(user)
+    if own:
+        store_id = own
+    if not (q.strip() or s or e):
+        s = e = today()                                     # по умолчанию — сегодняшние чеки
+    if s and e and e < s:
+        s, e = e, s
+    bounds = day_bounds(s or e, e or s) if (s or e) else (None, None)
+    rows = search_receipts(q, *bounds, store_id=store_id) or []
+    return render(request, "receipts.html", user, rows=rows, q=q, start=s, end=e, store=store_id,
+                  stores=get_stores() or [], fixed_store=bool(own))
+
+
+@app.get("/receipts/{receipt_id}/print", response_class=HTMLResponse)
+def receipt_print(request: Request, receipt_id: int, user=Depends(current_user)):
+    return _receipt_print(request, receipt_id, user)
+
+
+@app.get("/kassa/receipt/{receipt_id}", response_class=HTMLResponse)
+def kassa_receipt_print(request: Request, receipt_id: int, user=Depends(kassa.kassa_user)):
+    """Товарный чек с кассы на ПК (сессия кассы)."""
+    return _receipt_print(request, receipt_id, user, kassa_store=kassa.kassa_store_id(request, user))
 
 
 @app.get("/customers", response_class=HTMLResponse)
