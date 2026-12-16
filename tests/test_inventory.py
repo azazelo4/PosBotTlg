@@ -100,7 +100,7 @@ def test_inventory_scan_summary_apply(tg):
     assert [r['article_number'] for r in summary['missing']] == ["A100"]          # в ЦУМ, остаток 3, не найден
     assert [(u['code'], u['suggest']) for u in summary['unknown']] == [("4600000000001", {"barcode": "4600000000001"})]
     ok, result = inventory.apply(inv, admin)
-    assert ok and result == {"found": 2, "checked": 0, "added": 1, "moved": 1, "zeroed": 1, "unknown": 1}
+    assert ok and result == {"found": 2, "checked": 0, "added": 1, "moved": 1, "zeroed": 1, "unknown": 1, "arrived": 0}
     rows = {r['article_number']: r for r in db_query("SELECT article_number, quantity, store_id, inv_mark, inv_mark_id, "
                                                      "inv_mark_note FROM products")}
     assert (rows['A300']['inv_mark'], rows['A300']['inv_mark_note'], rows['A300']['inv_mark_id']) == ("added", "по базе было 0", inv)
@@ -350,3 +350,67 @@ def test_sold_but_found(tg):
     ok, inv2 = inventory.start(1, admin)
     inventory.scan(inv2, "A300", admin)
     assert inventory.summary(inv2)['sold_found'] == []
+
+
+def _new_product(article, store_id=1, qty=1):
+    db_query("""INSERT INTO products (article_number, store_id, metal_type, product_type, model, weight, price_per_gram,
+                price, min_price, arrival_date, quantity, track_stock)
+                VALUES (%s, %s, 'золото', 'кольцо', 'Кольцо Новинка', 2, 40000, 80000, 70000, CURDATE(), %s, 1)""",
+             (article, store_id, qty))
+
+
+def test_arrivals_during_inventory_not_zeroed(tg):
+    """Товар, заведённый после начала инвентаризации, без скана не обнуляется — показан отдельно; отсканированный —
+    как обычно «проверено»."""
+    admin = _uid('admin')
+    ok, inv = inventory.start(1, admin)                                          # ЦУМ: A100 (3 шт.), A300 (0)
+    _new_product("N1")                                                           # пришёл во время ревизии, не сканировали
+    _new_product("N2")                                                           # пришёл и отсканирован
+    _new_product("N3", store_id=2)                                               # пришёл в другой магазин
+    assert inventory.scan(inv, "N2", admin)[1]['status'] == 'found'
+    summary = inventory.summary(inv)
+    assert [r['article_number'] for r in summary['arrived']] == ["N1"]
+    assert [r['article_number'] for r in summary['missing']] == ["A100"]
+    assert [r['article_number'] for r in summary['checked']] == ["N2"]
+    ok, result = inventory.apply(inv, admin)
+    assert ok and result['zeroed'] == 1 and result['arrived'] == 1 and result['checked'] == 1
+    rows = {r['article_number']: r for r in db_query("SELECT article_number, quantity, inv_mark FROM products")}
+    assert (rows['N1']['quantity'], rows['N1']['inv_mark']) == (1, None)        # не тронут
+    assert (rows['N2']['quantity'], rows['N2']['inv_mark']) == (1, "checked")
+    assert (rows['N3']['quantity'], rows['N3']['inv_mark']) == (1, None)
+    assert (rows['A100']['quantity'], rows['A100']['inv_mark']) == (0, "missing")
+
+
+def test_inventory_started_before_upgrade_zeroes_all(tg):
+    """Инвентаризация, начатая до доработки (last_product_id NULL), работает как раньше."""
+    admin = _uid('admin')
+    ok, inv = inventory.start(1, admin)
+    db_query("UPDATE inventories SET last_product_id = NULL WHERE id = %s", (inv,))
+    _new_product("N1")
+    inventory.scan(inv, "A100", admin)
+    summary = inventory.summary(inv)
+    assert summary['arrived'] == [] and [r['article_number'] for r in summary['missing']] == ["N1"]
+    assert inventory.apply(inv, admin)[1]['zeroed'] == 1
+
+
+def test_arrivals_shown_on_web_summary(tg):
+    admin = _uid('admin')
+    ok, inv = inventory.start(1, admin)
+    _new_product("N1")
+    web = _web(tg, ADMIN)
+    page = web.get(f"/inventory/{inv}/summary").text
+    assert "Пришло во время ревизии" in page and "Кольцо Новинка" in page
+
+
+def test_resume_takes_later_start_for_arrivals(tg):
+    """Вернули отменённую, а в магазине уже шла новая: приход считается от начала новой."""
+    admin = _uid('admin')
+    ok, old = inventory.start(1, admin)
+    inventory.cancel(old, admin)
+    _new_product("N1")                                     # завели между отменой и новой инвентаризацией
+    ok, new = inventory.start(1, admin)
+    _new_product("N2")                                     # пришёл во время новой
+    assert inventory.resume(old, admin)[0]
+    summary = inventory.summary(old)
+    assert [r['article_number'] for r in summary['arrived']] == ["N2"]
+    assert "N1" in [r['article_number'] for r in summary['missing']]

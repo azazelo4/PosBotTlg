@@ -168,6 +168,7 @@
       <a href="{{ q }}moved">перемещено {{ inv.result.moved }}</a>{% elif inv.result.moved %}, из них перенесено из других магазинов — {{ inv.result.moved }}{% endif %}</li>
     <li>Остаток снижен до 0 у ненайденных: <a href="{{ q }}missing">{{ inv.result.zeroed }} — требуют уточнения</a></li>
     <li>Неизвестных кодов: {{ inv.result.unknown }}</li>
+    {% if inv.result.arrived %}<li>Пришло во время ревизии, остаток не менялся: {{ inv.result.arrived }}</li>{% endif %}
   </ul>
   {% endif %}
   {% if inv.status == 'applied' %}

@@ -3,7 +3,8 @@
 или после перерыва. Итог: найденные изделия получают остаток 1 и этот магазин (так исправляются перевезённые),
 ненайденные изделия магазина — остаток 0.
 
-Изделие, проданное уже после того, как его отсканировали, при применении остаток не получает.
+Изделие, проданное уже после того, как его отсканировали, при применении остаток не получает. Товар, заведённый
+в базу уже после начала инвентаризации (приход во время ревизии), без скана не обнуляется — он показан отдельно.
 """
 import json
 import logging
@@ -36,8 +37,10 @@ def start(cursor, store_id, user_id):
     row = cursor.fetchone()
     if row:
         return True, row['id']
-    cursor.execute("INSERT INTO inventories (store_id, user_id, status, started_at) VALUES (%s, %s, 'open', %s)",
-                   (store_id, user_id, now()))
+    cursor.execute("SELECT COALESCE(MAX(id), 0) AS id FROM products")
+    last_product = cursor.fetchone()['id']
+    cursor.execute("""INSERT INTO inventories (store_id, user_id, status, started_at, last_product_id)
+                      VALUES (%s, %s, 'open', %s, %s)""", (store_id, user_id, now(), last_product))
     logger.info("Инвентаризация #%s магазина %s начата пользователем %s", cursor.lastrowid, store_id, user_id)
     return True, cursor.lastrowid
 
@@ -241,10 +244,26 @@ _FOUND_SQL = """SELECT p.id, p.article_number, p.model, p.weight, p.size, p.quan
                 FROM inventory_scans s JOIN products p ON p.id = s.product_id
                 LEFT JOIN stores st ON st.id = p.store_id
                 WHERE s.inventory_id = %s ORDER BY p.article_number"""
-_MISSING_SQL = """SELECT p.id, p.article_number, p.model, p.weight, p.size, p.quantity FROM products p
-                  WHERE p.store_id = %s AND p.quantity > 0
-                    AND NOT EXISTS (SELECT 1 FROM inventory_scans s WHERE s.inventory_id = %s AND s.product_id = p.id)
-                  ORDER BY p.article_number"""
+# не отсканированные товары магазина с остатком; {new} — заведены до начала (обнулятся) или после (приход во время
+# ревизии: не трогаем). last_product_id NULL — инвентаризация начата до этой доработки: все считаются старыми.
+_UNSCANNED_SQL = """SELECT p.id, p.article_number, p.model, p.weight, p.size, p.quantity, p.arrival_date FROM products p
+                    WHERE p.store_id = %s AND p.quantity > 0 AND {new}
+                      AND NOT EXISTS (SELECT 1 FROM inventory_scans s WHERE s.inventory_id = %s AND s.product_id = p.id)
+                    ORDER BY p.article_number"""
+_MISSING_SQL = _UNSCANNED_SQL.format(new="(%s IS NULL OR p.id <= %s)")
+_ARRIVED_SQL = _UNSCANNED_SQL.format(new="p.id > %s")
+
+
+def _unscanned(cursor, inv):
+    """(ненайденные — будут обнулены, пришедшие во время ревизии — остаются как есть)."""
+    last = inv.get('last_product_id')
+    cursor.execute(_MISSING_SQL, (inv['store_id'], last, last, inv['id']))
+    missing = cursor.fetchall()
+    arrived = []
+    if last is not None:
+        cursor.execute(_ARRIVED_SQL, (inv['store_id'], last, inv['id']))
+        arrived = cursor.fetchall()
+    return missing, arrived
 
 
 def _attach_sold(cursor, rows):
@@ -290,8 +309,7 @@ def summary(cursor, inventory_id):
     unknown = cursor.fetchall()
     for u in unknown:
         u['suggest'] = suggest_new(u['code'])
-    cursor.execute(_MISSING_SQL, (store, inventory_id))
-    missing = cursor.fetchall()
+    missing, arrived = _unscanned(cursor, inv)
     return {
         "found": len(found),
         "checked": groups['checked'],
@@ -302,6 +320,7 @@ def summary(cursor, inventory_id):
         "sold_found": sold_found,
         "unknown": unknown,
         "missing": missing,
+        "arrived": arrived,
     }
 
 
@@ -340,14 +359,18 @@ def apply(cursor, inventory_id, user_id):
     # примечание — до обнуления: в UPDATE MySQL присваивает слева направо
     cursor.execute("""UPDATE products p SET p.inv_mark_note = CONCAT('по базе было ', p.quantity, ' шт.'),
                                             p.quantity = 0, p.inv_mark = 'missing', p.inv_mark_at = %s, p.inv_mark_id = %s
-                      WHERE p.store_id = %s AND p.quantity > 0
+                      WHERE p.store_id = %s AND p.quantity > 0 AND (%s IS NULL OR p.id <= %s)
                         AND NOT EXISTS (SELECT 1 FROM inventory_scans s WHERE s.inventory_id = %s AND s.product_id = p.id)""",
-                   (moment, inventory_id, store, inventory_id))
+                   (moment, inventory_id, store, inv['last_product_id'], inv['last_product_id'], inventory_id))
     zeroed = cursor.rowcount
+    arrived = 0
+    if inv['last_product_id'] is not None:
+        cursor.execute(f"SELECT COUNT(*) AS n FROM ({_ARRIVED_SQL}) a", (store, inv['last_product_id'], inventory_id))
+        arrived = cursor.fetchone()['n']
     cursor.execute("SELECT COUNT(DISTINCT code) AS n FROM inventory_scans WHERE inventory_id = %s AND product_id IS NULL",
                    (inventory_id,))
     unknown = cursor.fetchone()['n']
-    result = {"found": len(found), **counts, "zeroed": zeroed, "unknown": unknown}
+    result = {"found": len(found), **counts, "zeroed": zeroed, "unknown": unknown, "arrived": arrived}
     cursor.execute("UPDATE inventories SET status = 'applied', finished_at = %s, finished_by = %s, result = %s WHERE id = %s",
                    (moment, user_id, json.dumps(result), inventory_id))
     logger.info("Инвентаризация #%s применена пользователем %s: %s", inventory_id, user_id, result)
@@ -370,7 +393,7 @@ def resolve(cursor, product_id, user_name):
 def resume(cursor, inventory_id, user_id):
     """Вернуть в работу отменённую инвентаризацию со всеми сканами. Если в магазине уже начали новую — её сканы
     переносятся сюда (повторы не дублируются), а новая закрывается. (True, перенесено сканов)."""
-    cursor.execute("SELECT id, store_id, status FROM inventories WHERE id = %s FOR UPDATE", (inventory_id,))
+    cursor.execute("SELECT id, store_id, status, last_product_id FROM inventories WHERE id = %s FOR UPDATE", (inventory_id,))
     inv = cursor.fetchone()
     if not inv or inv['status'] != 'cancelled':
         raise BusinessError("Возобновить можно только отменённую инвентаризацию.")
@@ -380,10 +403,11 @@ def resume(cursor, inventory_id, user_id):
     if newer:
         raise BusinessError(f"После неё в магазине уже применена инвентаризация №{newer['id']} — старые сканы "
                             "устарели. Начните новую.")
-    cursor.execute("SELECT id FROM inventories WHERE store_id = %s AND status = 'open' AND id != %s FOR UPDATE",
-                   (inv['store_id'], inventory_id))
+    cursor.execute("""SELECT id, last_product_id FROM inventories WHERE store_id = %s AND status = 'open' AND id != %s
+                      FOR UPDATE""", (inv['store_id'], inventory_id))
     moved = 0
-    for other in cursor.fetchall():
+    others = cursor.fetchall()
+    for other in others:
         # неизвестный код, уже отсканированный здесь, — не дублировать (у них product_id NULL, UNIQUE не сработает)
         cursor.execute("""DELETE n FROM inventory_scans n JOIN inventory_scans o
                             ON o.inventory_id = %s AND o.product_id IS NULL AND o.code = n.code
@@ -394,8 +418,13 @@ def resume(cursor, inventory_id, user_id):
         cursor.execute("DELETE FROM inventory_scans WHERE inventory_id = %s", (other['id'],))
         cursor.execute("UPDATE inventories SET status = 'cancelled', finished_at = %s, finished_by = %s WHERE id = %s",
                        (now(), user_id, other['id']))
-    cursor.execute("""UPDATE inventories SET status = 'open', finished_at = NULL, finished_by = NULL, notified = 1
-                      WHERE id = %s""", (inventory_id,))
+    # пересчёт фактически продолжился в более новой инвентаризации: «приход во время ревизии» — считаем от её начала
+    # (NULL — начата до доработки: так и остаётся)
+    last = inv['last_product_id']
+    if last is not None:
+        last = max([last] + [o['last_product_id'] for o in others if o['last_product_id'] is not None])
+    cursor.execute("""UPDATE inventories SET status = 'open', finished_at = NULL, finished_by = NULL, notified = 1,
+                             last_product_id = %s WHERE id = %s""", (last, inventory_id))
     logger.info("Инвентаризация #%s возобновлена пользователем %s (перенесено сканов: %s)", inventory_id, user_id, moved)
     return True, moved
 

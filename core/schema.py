@@ -438,6 +438,8 @@ COLUMNS = [
     ("products", "inv_mark_id", "int DEFAULT NULL"),
     ("products", "inv_mark_note", "varchar(255) DEFAULT NULL"),
     ("inventories", "notified", "tinyint(1) NOT NULL DEFAULT 0"),
+    # последний id товара на момент начала: заведённые позже (приход во время ревизии) не обнуляются
+    ("inventories", "last_product_id", "int DEFAULT NULL"),
     # импорт продаж из прежней программы (Палома): source = 'paloma'
     ("receipts", "source", "varchar(16) DEFAULT NULL"),
     ("receipts", "external_id", "varchar(96) DEFAULT NULL"),
