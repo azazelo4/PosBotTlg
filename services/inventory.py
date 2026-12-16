@@ -365,8 +365,8 @@ def apply(cursor, inventory_id, user_id):
     zeroed = cursor.rowcount
     arrived = 0
     if inv['last_product_id'] is not None:
-        cursor.execute(_ARRIVED_SQL, (store, inv['last_product_id'], inventory_id))
-        arrived = len(cursor.fetchall())
+        cursor.execute(f"SELECT COUNT(*) AS n FROM ({_ARRIVED_SQL}) a", (store, inv['last_product_id'], inventory_id))
+        arrived = cursor.fetchone()['n']
     cursor.execute("SELECT COUNT(DISTINCT code) AS n FROM inventory_scans WHERE inventory_id = %s AND product_id IS NULL",
                    (inventory_id,))
     unknown = cursor.fetchone()['n']
@@ -403,10 +403,11 @@ def resume(cursor, inventory_id, user_id):
     if newer:
         raise BusinessError(f"После неё в магазине уже применена инвентаризация №{newer['id']} — старые сканы "
                             "устарели. Начните новую.")
-    cursor.execute("SELECT id FROM inventories WHERE store_id = %s AND status = 'open' AND id != %s FOR UPDATE",
-                   (inv['store_id'], inventory_id))
+    cursor.execute("""SELECT id, last_product_id FROM inventories WHERE store_id = %s AND status = 'open' AND id != %s
+                      FOR UPDATE""", (inv['store_id'], inventory_id))
     moved = 0
-    for other in cursor.fetchall():
+    others = cursor.fetchall()
+    for other in others:
         # неизвестный код, уже отсканированный здесь, — не дублировать (у них product_id NULL, UNIQUE не сработает)
         cursor.execute("""DELETE n FROM inventory_scans n JOIN inventory_scans o
                             ON o.inventory_id = %s AND o.product_id IS NULL AND o.code = n.code
@@ -417,8 +418,15 @@ def resume(cursor, inventory_id, user_id):
         cursor.execute("DELETE FROM inventory_scans WHERE inventory_id = %s", (other['id'],))
         cursor.execute("UPDATE inventories SET status = 'cancelled', finished_at = %s, finished_by = %s WHERE id = %s",
                        (now(), user_id, other['id']))
-    cursor.execute("""UPDATE inventories SET status = 'open', finished_at = NULL, finished_by = NULL, notified = 1
-                      WHERE id = %s""", (inventory_id,))
+    # пересчёт фактически продолжился в более новой инвентаризации: «приход во время ревизии» — считаем от её начала
+    later = [o['last_product_id'] for o in others if o['last_product_id'] is not None]
+    cursor.execute("""UPDATE inventories SET status = 'open', finished_at = NULL, finished_by = NULL, notified = 1,
+                             last_product_id = GREATEST(COALESCE(last_product_id, 0), %s)
+                      WHERE id = %s AND (last_product_id IS NOT NULL OR %s)""",
+                   (max(later, default=0), inventory_id, False))
+    if not cursor.rowcount:      # начата до доработки (NULL) — остаётся NULL, только открыть
+        cursor.execute("""UPDATE inventories SET status = 'open', finished_at = NULL, finished_by = NULL, notified = 1
+                          WHERE id = %s""", (inventory_id,))
     logger.info("Инвентаризация #%s возобновлена пользователем %s (перенесено сканов: %s)", inventory_id, user_id, moved)
     return True, moved
 

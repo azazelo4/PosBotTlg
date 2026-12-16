@@ -400,3 +400,17 @@ def test_arrivals_shown_on_web_summary(tg):
     web = _web(tg, ADMIN)
     page = web.get(f"/inventory/{inv}/summary").text
     assert "Пришло во время ревизии" in page and "Кольцо Новинка" in page
+
+
+def test_resume_takes_later_start_for_arrivals(tg):
+    """Вернули отменённую, а в магазине уже шла новая: приход считается от начала новой."""
+    admin = _uid('admin')
+    ok, old = inventory.start(1, admin)
+    inventory.cancel(old, admin)
+    _new_product("N1")                                     # завели между отменой и новой инвентаризацией
+    ok, new = inventory.start(1, admin)
+    _new_product("N2")                                     # пришёл во время новой
+    assert inventory.resume(old, admin)[0]
+    summary = inventory.summary(old)
+    assert [r['article_number'] for r in summary['arrived']] == ["N2"]
+    assert "N1" in [r['article_number'] for r in summary['missing']]
