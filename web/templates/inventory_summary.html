@@ -21,6 +21,8 @@
     <small class="muted">из других магазинов в «{{ inv.store }}»</small></article>
   <article><div class="muted">✔️ Есть в базе</div><div class="stat">{{ s.checked|length + s.reduced|length }}</div>
     <small class="muted">метка «проверено»{% if s.reduced %}; у {{ s.reduced|length }} остаток уменьшится{% else %}, без изменений{% endif %}</small></article>
+  {% if s.arrived %}<article><div class="muted">📦 Пришло во время ревизии</div><div class="stat">{{ s.arrived|length }}</div>
+    <small class="muted">заведены после начала — остаток не меняется</small></article>{% endif %}
   <article><div class="muted">❓ Нет в базе</div><div class="stat">{{ s.unknown|length }}</div>
     <small class="muted">добавьте товар и отсканируйте ещё раз</small></article>
 </div>
@@ -35,6 +37,15 @@
 <div class="table-wrap"><table><thead><tr><th>Изделие</th><th class="num">Сейчас</th><th class="num">Станет</th></tr></thead><tbody>
   {% for r in s.missing[:limit] %}<tr><td>{{ line(r) }}</td><td class="num">{{ r.quantity }}</td><td class="num"><b>0</b></td></tr>{% endfor %}
 </tbody></table></div>{{ more(s.missing) }}
+{% endif %}
+
+{% if s.arrived %}
+<h4>📦 Пришло во время ревизии, не отсканировано ({{ s.arrived|length }})</h4>
+<p class="muted">Товар заведён в базу уже после начала инвентаризации — его остаток не обнуляется и не меняется. Если изделие
+  уже лежит на витрине, можно отсканировать его — получит метку «проверено».</p>
+<div class="table-wrap"><table><thead><tr><th>Изделие</th><th>Приход</th><th class="num">Остаток</th></tr></thead><tbody>
+  {% for r in s.arrived[:limit] %}<tr><td>{{ line(r) }}</td><td>{{ r.arrival_date.strftime('%d.%m.%Y') if r.arrival_date else '' }}</td><td class="num">{{ r.quantity }}</td></tr>{% endfor %}
+</tbody></table></div>{{ more(s.arrived) }}
 {% endif %}
 
 {% if s.sold_found %}
@@ -99,7 +110,7 @@
 {% if inv.status == 'open' %}
 <article>
   <form method="post" action="/inventory/{{ inv.id }}/apply"
-        data-confirm="Применить инвентаризацию магазина «{{ inv.store }}»?&#10;&#10;Снизить до 0: {{ s.missing|length }}&#10;Добавить: {{ s.added|length }}&#10;Перенести: {{ s.moved|length }}{% if s.sold_found %}&#10;Числятся проданными, но найдены: {{ s.sold_found|length }}{% endif %}{% if s.reduced %}&#10;Уменьшить остаток: {{ s.reduced|length }}{% endif %}&#10;Без изменений: {{ s.checked|length }}"
+        data-confirm="Применить инвентаризацию магазина «{{ inv.store }}»?&#10;&#10;Снизить до 0: {{ s.missing|length }}&#10;Добавить: {{ s.added|length }}&#10;Перенести: {{ s.moved|length }}{% if s.sold_found %}&#10;Числятся проданными, но найдены: {{ s.sold_found|length }}{% endif %}{% if s.reduced %}&#10;Уменьшить остаток: {{ s.reduced|length }}{% endif %}&#10;Без изменений: {{ s.checked|length }}{% if s.arrived %}&#10;Пришло во время ревизии (не меняется): {{ s.arrived|length }}{% endif %}"
         onsubmit="return confirm(this.dataset.confirm)">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <button type="submit">Применить</button>

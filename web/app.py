@@ -1437,7 +1437,8 @@ def inventory_apply(request: Request, inventory_id: int, csrf: str = Form(""), u
     if ok:
         flash(request, f"Инвентаризация применена: в наличии {result['found']} изделий (проверено {result['checked']}, "
                        f"выявлено {result['added']}, перемещено {result['moved']}); остаток снижен до 0 у "
-                       f"{result['zeroed']} ненайденных — они отмечены «требует уточнения».")
+                       f"{result['zeroed']} ненайденных — они отмечены «требует уточнения»."
+                       + (f" Пришло во время ревизии (остаток не менялся): {result['arrived']}." if result.get('arrived') else ""))
     else:
         flash(request, result, "error")
     return RedirectResponse(f"/inventory/{inventory_id}", status_code=303)
