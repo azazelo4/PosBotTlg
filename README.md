@@ -166,6 +166,7 @@ Push в ветку `POS-Bot` → GitHub Actions прогоняет провер�
 
 - [`docs/INSTALL.md`](docs/INSTALL.md) — **установка для нового ИП** одной командой из готового образа, выпуск версий и ключи доступа для клиентов. Режим `--local` — **на ПК в магазине без белого IP и домена** (бот работает через исходящие соединения к Telegram), с обязательной копией бэкапа вне ПК и туннелем по желанию.
 - [`docs/DEPLOY.md`](docs/DEPLOY.md) — установка runner, первый деплой, мастер настройки.
+- [`docs/ROADMAP.md`](docs/ROADMAP.md) — **дорожная карта**: планы на будущее (интеграция с соцсетями и рекламная аналитика).
 - [`docs/DEPLOY_CLOUD.md`](docs/DEPLOY_CLOUD.md) — пошагово для **VPS is\*hosting (Казахстан)**: сервер, runner, бэкапы БД, перенос данных, обслуживание.
 - [`deploy/setup-server.sh`](deploy/setup-server.sh) — подготовка чистого Ubuntu-VPS одной командой (Docker, swap, firewall, бэкапы).
 - [`deploy/cloud-init.yaml`](deploy/cloud-init.yaml) — то же для провайдеров с cloud-init.
@@ -264,7 +265,7 @@ tools/webkassa_check.py  проверка подключения к Webkassa
 tests/                   сценарные тесты на реальной БД
 deploy/                  install.sh и posbot (установка и обслуживание у клиента), compose.prod.yml,
                          подготовка сервера, bootstrap-env.sh (.env), Caddyfile, бэкап
-docs/                    деплой, установка у клиента, схема логики бота
+docs/                    деплой, установка у клиента, схема логики бота, дорожная карта
 ```
 
 ## Разработка
